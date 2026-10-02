@@ -760,7 +760,24 @@ function majTable() {
   document.getElementById('bSuppr').disabled = sel < 0;
   const l = document.getElementById('libreFocale');
   const varies = points.filter(p => p.u!=null && p.X!=null && (p.hauteur||0) > 0.5).length;
-  l.disabled = varies < 2;
+  // La focale ne se separe de la distance que si les points ne sont pas tous
+  // a la meme profondeur. DEUX ETALEMENTS y suffisent, et l'un ou l'autre.
+  //
+  // En HAUTEUR : deux points au-dessus du sol sortent du plan.
+  //
+  // En DISTANCE : exiger la hauteur bloquait les sites plats. Sur une
+  // carriere il n'y a rien d'identifiable en l'air — les seuls reperes sont
+  // les cretes de talus, que le MNT porte deja, donc saisies a h = 0.
+  // Mesure du 02/10/2026 sur Joux-la-Ville : une pose rivale a f_px 2400 au
+  // lieu de 2894, reculee de 77 m, reproduit la carriere a 8 px pres mais
+  // s'en ecarte de 235 px a 200 m et de 1716 px a 100 m — pour 2 a 3 px de
+  // precision de clic. Un rapport de 3 entre le point le plus loin et le
+  // plus proche laisse donc une marge tres large.
+  const RAPPORT_DISTANCES = 3.0;
+  const dd = points.filter(p => p.u!=null && p.X!=null)
+    .map(p => Math.hypot(p.X - P.est, p.Y - P.nord));
+  const etale = dd.length >= 4 && Math.max(...dd) >= RAPPORT_DISTANCES*Math.min(...dd);
+  l.disabled = varies < 2 && !etale;
   if (l.disabled) l.checked = false;
   let aide;
   if (attente === 'carte') aide = `Point ${sel+1} : cliquez maintenant le même endroit sur l'orthophoto.`;

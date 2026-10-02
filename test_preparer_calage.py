@@ -264,3 +264,29 @@ def test_les_curseurs_est_nord_couvrent_l_erreur_d_un_point_saisi(gabarit):
         assert float(m.group(1)) <= -150 and float(m.group(2)) >= 150, (
             f"curseur {axe} borne a [{m.group(1)}, {m.group(2)}] m : trop "
             f"etroit pour rattraper un point saisi a la main")
+
+
+def test_la_focale_s_ouvre_aussi_sur_l_etalement_en_distance(gabarit):
+    """⚠️ EXIGER DEUX POINTS EN HAUTEUR BLOQUE LES SITES PLATS.
+
+    La focale etait ajustable seulement avec deux points a plus de 0,50 m du
+    sol. Or sur une carriere il n'y a rien d'identifiable en hauteur : les
+    seuls reperes sont les cretes de talus, et le MNT les porte deja, donc
+    elles se saisissent a h = 0. La case restait grisee et la focale
+    indeterminable — constat du 02/10/2026 sur Joux-la-Ville.
+
+    L'etalement en DISTANCE separe tout aussi bien. Mesure sur cette vue : une
+    pose rivale a f_px 2400 au lieu de 2894, reculee de 77 m, reproduit la
+    carriere a 8 px pres — mais s'en ecarte de 235 px a 200 m et de 1 716 px a
+    100 m, contre 2 a 3 px de precision de clic. Un rapport de distances de 3
+    suffit donc largement.
+    """
+    m = re.search(r"l\.disabled = ([^;]+);", gabarit)
+    assert m, "la regle d'ouverture de la focale a disparu du gabarit"
+    regle = m.group(1)
+    assert "varies < 2" in regle, "la regle sur la hauteur doit rester"
+    assert "&&" in regle, (
+        f"la regle est {regle!r} : elle ne connait que la hauteur. Il faut "
+        f"ouvrir AUSSI sur l'etalement en distance.")
+    assert "RAPPORT_DISTANCES" in gabarit, (
+        "le seuil d'etalement en distance doit etre nomme et commente")

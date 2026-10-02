@@ -128,7 +128,26 @@ REFLEX_MAX = 0.16            # plafond de Fresnel, cale sur la charte (voir ci-d
 # ---------------------------------------------------------------- geometrie
 
 def _ordonner(q):
-    """(bas0, bas1, haut1, haut0) : le bord bas porte les deux z les plus faibles."""
+    """(bas0, bas1, haut1, haut0) : le bord bas porte les deux z les plus faibles.
+
+    ⚠️ ET LA NORMALE MONTE, TOUJOURS. Un module a deux faces tres differentes :
+    verre bleu sombre devant, film polymere BLANC derriere. Une table dont la
+    normale pointe vers le bas montre son dos a la camera et sort trois fois
+    plus claire que ses voisines.
+
+    Or le premier coin bas se choisit par `argsort` sur z, et les deux coins
+    bas d'une table posee a flanc sont a des altitudes voisines : l'ordre
+    bascule d'une table a l'autre, et l'enroulement avec lui. Un plan PVcase,
+    qui ecrit chaque table en quatre LINE independantes, n'impose aucun sens de
+    parcours.
+
+    Mesure du 02/10/2026 sur Joux-la-Ville : 21 des 60 tables avaient leur
+    normale vers le bas. 16,6 % des pixels du rendu etaient du dos de module,
+    le montage portait deux teintes separees par une diagonale nette, et
+    `panneau_luminance_sur_ciel` sortait a 0,430 pour 0,266 en reference.
+    Supprimer tout le speculaire n'y changeait que 3 % : ce n'etait pas la
+    matiere, c'etait la geometrie.
+    """
     q = np.asarray(q, float)
     o = np.argsort(q[:, 2])
     b0, b1 = q[o[0]], q[o[1]]
@@ -137,6 +156,10 @@ def _ordonner(q):
         h0, h1 = ha, hb
     else:
         h0, h1 = hb, ha
+    if np.cross(b1 - b0, h0 - b0)[2] < 0:
+        # On echange les deux bords : le bas reste le bas, et `h1` reste le
+        # coin haut voisin du premier sommet.
+        b0, b1, h0, h1 = b1, b0, h1, h0
     return np.array([b0, b1, h1, h0])
 
 

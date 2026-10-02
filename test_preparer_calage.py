@@ -352,3 +352,25 @@ def test_un_point_incomplet_est_refuse():
     """Un point sans sa correspondance carte ne sert a rien et fausse le compte."""
     with pytest.raises(ValueError, match="X"):
         PC._bloc_points([{"u": 1.0, "v": 2.0}])
+
+
+def test_le_curseur_de_focale_descend_jusqu_a_l_ultra_grand_angle(gabarit):
+    """⚠️ UN TELEPHONE A TROIS FOCALES, ET LA PLUS COURTE SORTAIT DU CURSEUR.
+
+    Le curseur allait de 1200 a 5000 px. Or l'ultra grand-angle — le « 0,5x »,
+    present sur tout telephone recent — donne 707 px sur un cliche 2048 x 1536,
+    soit 11,9 mm equivalents et 110 degres de champ. Mesure du 02/10/2026 sur
+    Joux-la-Ville, vue PDV 6 : le solveur a trouve 707 par les points cliques,
+    mais le chef de projet ne pouvait plus la retoucher a la main — la valeur
+    etait sous le plancher du curseur.
+
+    La borne basse doit donc couvrir l'ultra grand-angle, et la haute rester
+    au-dela du x3 (environ 4600 px pour 78 mm).
+    """
+    m = re.search(r'id="f_px" min="([\d.]+)" max="([\d.]+)"', gabarit)
+    assert m, "curseur de focale introuvable"
+    bas, haut = float(m.group(1)), float(m.group(2))
+    assert bas <= 600, (
+        f"curseur borne a {bas:.0f} px : l'ultra grand-angle d'un telephone "
+        f"(707 px sur 2048 x 1536) n'y entre pas")
+    assert haut >= 4500, f"borne haute {haut:.0f} px : trop basse pour un x3"

@@ -47,6 +47,28 @@ def _quad(v, a, b, c, d):
 LARGEUR_CADRE = 0.04          # m, aile du cadre aluminium d'un module
 
 
+#: Portee minimale d'export, et marge au-dela de la table la plus lointaine.
+PORTEE_MINI, MARGE_PORTEE = 400.0, 60.0
+
+
+def portee_scene(scn, E0, N0, mini=PORTEE_MINI, marge=MARGE_PORTEE):
+    """Jusqu'ou monter la cloture et les ouvrages, vu de (E0, N0).
+
+    ⚠️ CE QUI EST RENDU DOIT L'ETRE EN ENTIER. Les portees etaient codees en
+    dur aux points d'appel — 300 m pour la cloture, 400 m pour les ouvrages —
+    et taillees pour des vues proches. Sur la vue eloignee de Joux-la-Ville,
+    prise a 470 m de la carriere, la chaine montait les soixante tables et
+    laissait tomber la cloture ET les cinq locaux techniques, sans rien dire.
+
+    La portee suit donc la scene : la table la plus lointaine, plus une marge
+    pour la cloture et les pistes qui la debordent. Le plancher garde le
+    comportement d'avant sur les vues proches.
+    """
+    d = [math.hypot(float(p[0]) - E0, float(p[1]) - N0)
+         for t in getattr(scn, "tables", []) for p in np.asarray(t.q, float)]
+    return max(mini, max(d) + marge) if d else mini
+
+
 def geometrie_tables(scn, mnt, sol_abs):
     """Modules, cadres aluminium, panne et pieux verticaux.
 
@@ -741,9 +763,11 @@ def exporter(num, sortie, pose=None, scn=None, dossier=None):
                           hauteur=pose.get("hauteur_haie", M.HAUTEUR_HAIE),
                           cartes=cartes, bois=bois_haie)
     import ouvrages_techniques as OT
+    portee = pose.get("portee_m") or portee_scene(scn, E0, N0)
     tech, ouvertures, registre = OT.ouvrages(scn, sol_abs, E0, N0,
-                                             parametres=pose.get("parametres"))
-    bois, grillage = geometrie_cloture(scn, sol_abs, E0, N0,
+                                             parametres=pose.get("parametres"),
+                                             dmax=portee)
+    bois, grillage = geometrie_cloture(scn, sol_abs, E0, N0, dmax=portee,
                                        ouvertures=ouvertures)
     sol = capteur_ombre(sol_rel)
     herbe = sol_du_site(scn, sol_abs)

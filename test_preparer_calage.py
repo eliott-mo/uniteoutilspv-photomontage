@@ -290,3 +290,65 @@ def test_la_focale_s_ouvre_aussi_sur_l_etalement_en_distance(gabarit):
         f"ouvrir AUSSI sur l'etalement en distance.")
     assert "RAPPORT_DISTANCES" in gabarit, (
         "le seuil d'etalement en distance doit etre nomme et commente")
+
+
+def test_la_hauteur_d_oeil_n_est_pas_libre_par_defaut(gabarit):
+    """⚠️ C'EST LE PARAMETRE LE MIEUX CONNU, ET IL ABSORBAIT TOUT.
+
+    `hauteur` etait dans les inconnues a chaque resolution. Avec des points
+    tous au sol et tous a la meme distance — le cas d'une carriere vue de
+    loin — le solveur l'echange contre le tangage et la distance. Mesure du
+    02/10/2026 sur Joux-la-Ville : il a rendu 6,29 m puis 2,95 m pour un
+    photographe debout, soit un oeil a hauteur de premier etage.
+
+    Or un adulte qui tient un telephone a l'oeil est a 1,60 m a 20 cm pres.
+    Liberer ce parametre ne gagne rien et masque les erreurs des autres.
+    """
+    m = re.search(r"const libres = \[([^\]]*)\]", gabarit)
+    assert m, "la liste des inconnues a disparu"
+    assert "'hauteur'" not in m.group(1), (
+        f"la liste est [{m.group(1)}] : la hauteur d'oeil y est d'office")
+    assert 'id="libreHauteur"' in gabarit, (
+        "il faut une case pour la liberer quand on le veut vraiment")
+
+
+def test_le_presse_papier_ne_ment_pas(gabarit):
+    """⚠️ LA PAGE S'OUVRE EN file://, OU L'API PRESSE-PAPIER N'EXISTE PAS.
+
+    `navigator.clipboard` n'est defini qu'en contexte securise — https ou
+    localhost. Ouverte depuis le disque, la page n'avait pas l'objet, ne
+    copiait rien, et affichait quand meme « Calage copié ». Constat du
+    02/10/2026 : le chef de projet collait l'ancien contenu du presse-papier.
+    """
+    assert "execCommand" in gabarit, (
+        "il faut une solution de repli quand navigator.clipboard est absent")
+    assert "Copie impossible" in gabarit, (
+        "la page doit pouvoir DIRE que la copie a echoue, et montrer le texte "
+        "a selectionner. Annoncer « copié » dans tous les cas fait coller au "
+        "chef de projet l'ancien contenu de son presse-papier.")
+
+
+def test_les_points_d_appui_survivent_a_une_regeneration(gabarit):
+    """⚠️ LES POINTS NE VIVENT QUE DANS LA PAGE OUVERTE.
+
+    Ils ne sont nulle part sur le disque : regenerer la page les perdait tous.
+    Le 02/10/2026 sur Joux-la-Ville, dix points places a la main allaient etre
+    jetes pour corriger trois lignes de JavaScript. Le gabarit les relit donc
+    du bloc de donnees, et `preparer` sait les y ecrire.
+    """
+    assert re.search(r"let points = .*D\.points", gabarit), (
+        "le gabarit doit relire ses points d'appui dans le bloc de donnees")
+
+
+def test_preparer_ecrit_les_points_dans_le_bloc_de_donnees():
+    d = PC._bloc_points([{"u": 1.0, "v": 2.0, "X": 7.0, "Y": 8.0},
+                         {"u": 3, "v": 4, "X": 9, "Y": 10, "hauteur": 2.5}])
+    assert len(d) == 2
+    assert d[0] == {"u": 1.0, "v": 2.0, "X": 7.0, "Y": 8.0, "hauteur": 0.0}
+    assert d[1]["hauteur"] == 2.5
+
+
+def test_un_point_incomplet_est_refuse():
+    """Un point sans sa correspondance carte ne sert a rien et fausse le compte."""
+    with pytest.raises(ValueError, match="X"):
+        PC._bloc_points([{"u": 1.0, "v": 2.0}])

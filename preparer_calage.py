@@ -157,6 +157,30 @@ def point_du_rapport(rapport, nom_photo, exiger=False):
     return None
 
 
+def _bloc_points(points):
+    """Normalise des points d'appui pour le bloc de donnees de la page.
+
+    ⚠️ LES POINTS NE VIVENT QUE DANS LA PAGE OUVERTE. Ils ne sont nulle part
+    sur le disque, et regenerer la page les perdait tous : le 02/10/2026 sur
+    Joux-la-Ville, dix points places a la main allaient etre jetes pour
+    corriger trois lignes de JavaScript. Les redonner ici les fait survivre.
+
+    `u, v` sont les pixels sur la PHOTO, `X, Y` le Lambert 93 sur la carte, et
+    `hauteur` la hauteur au-dessus du sol au point vise — zero au sol.
+    """
+    out = []
+    for i, p in enumerate(points or []):
+        manque = [k for k in ("u", "v", "X", "Y") if p.get(k) is None]
+        if manque:
+            raise ValueError(
+                f"point d'appui {i + 1} : il manque {', '.join(manque)}. Un "
+                f"point sans sa correspondance ne sert a rien.")
+        out.append({"u": float(p["u"]), "v": float(p["v"]),
+                    "X": float(p["X"]), "Y": float(p["Y"]),
+                    "hauteur": float(p.get("hauteur") or 0.0)})
+    return out
+
+
 def _depart_position(position, pt, ex, nom):
     """D'ou vient la position de depart : (lon, lat, source).
 
@@ -186,7 +210,8 @@ def _depart_position(position, pt, ex, nom):
 
 def preparer(plan, photo, sortie, azimut=None, tangage=0.0, roulis=0.0,
              hauteur_oeil=1.60, rogner_bas=0, titre=None, rapport=None,
-             vue=None, eq35=None, position=None, verbose=True):
+             vue=None, eq35=None, position=None, points=None,
+             verbose=True):
     """Ecrit la page de calage. Rend le dictionnaire de depart.
 
     `plan` est un DXF ou un dossier de contrat, indifferemment.
@@ -277,6 +302,7 @@ def preparer(plan, photo, sortie, azimut=None, tangage=0.0, roulis=0.0,
         "cloture_h": 2.0,
         "soleil": soleil,
         "depart": depart,
+        "points": _bloc_points(points),
     }
 
     sous_titre = (

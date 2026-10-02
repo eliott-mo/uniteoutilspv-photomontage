@@ -704,6 +704,24 @@ def couleur_vegetation(chemin_photo, horizon_v):
     return [float(x) for x in np.median(v, axis=0)]
 
 
+def materiaux_scene(pose, herbe, haie):
+    """Materiaux de la scene : ce que la photo mesure, puis ce que la pose impose.
+
+    ⚠️ LA POSE PORTE LES REGLAGES CALES. L'export reconstruisait ce bloc a
+    partir de la seule photo — couleur du sol, couleur de haie — et effacait ce
+    que la pose y mettait. Un module cale sur les references repartait donc au
+    defaut, SANS UN MOT. Constat du 03/10/2026 sur Saint-Aubin : la pose
+    portait `module_base` a [38, 33, 20] et la scene est sortie au defaut
+    [84, 74, 44].
+
+    L'ordre est celui de la confiance : la photo donne ce qu'elle seule sait —
+    la teinte du sol et du feuillage de CE cliche — et la pose prime sur tout,
+    puisqu'elle est le lieu ou l'on ecrit un calage.
+    """
+    return dict({"herbe_rgb": herbe, "haie_rgb": haie},
+                **((pose or {}).get("materiaux") or {}))
+
+
 def exporter(num, sortie, pose=None, scn=None, dossier=None):
     """Exporte la scene d'une vue vers un JSON que Blender saura monter.
 
@@ -805,10 +823,10 @@ def exporter(num, sortie, pose=None, scn=None, dossier=None):
         # portee = V / 3,912 (Koschmieder). Absente, il n'y a pas de brume.
         "brume": _brume(pose, _photo),
         # teinte du feuillage prise sur la photo elle-meme
-        "materiaux": {"herbe_rgb": couleur_du_sol(
-                          Path(dossier) / pose["photo"], pose["horizon"]),
-                      "haie_rgb": couleur_vegetation(
-            Path(dossier) / pose["photo"], pose["horizon"])},
+        "materiaux": materiaux_scene(
+            pose,
+            herbe=couleur_du_sol(Path(dossier) / pose["photo"], pose["horizon"]),
+            haie=couleur_vegetation(Path(dossier) / pose["photo"], pose["horizon"])),
         "objets": [
             # LE SOL D'ABORD, pour qu'il soit derriere tout le reste a la
             # lecture comme au rendu.

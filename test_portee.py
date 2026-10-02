@@ -52,3 +52,25 @@ def test_une_vue_proche_ne_fait_pas_exploser_la_portee():
 
 def test_une_scene_sans_table_rend_le_defaut():
     assert EB.portee_scene(_Scn([]), 0.0, 0.0) == pytest.approx(400.0)
+
+
+def test_les_materiaux_de_la_pose_ne_sont_pas_perdus():
+    """⚠️ LA POSE PORTE LES REGLAGES CALES, ET L'EXPORT LES EFFACAIT.
+
+    `exporter` reconstruit `materiaux` a partir de la photo — couleur du sol,
+    couleur de haie — et ecrasait ce que la pose y mettait. Un module cale sur
+    les references repartait donc au defaut, SANS UN MOT. Constat du 03/10/2026
+    sur Saint-Aubin : la pose portait `module_base` a [38, 33, 20] et la scene
+    est sortie au defaut [84, 74, 44].
+    """
+    m = EB.materiaux_scene({"materiaux": {"module_base": [38, 33, 20],
+                                          "herbe_rgb": [1, 2, 3]}},
+                           herbe=[9, 9, 9], haie=[8, 8, 8])
+    assert m["module_base"] == [38, 33, 20], "le reglage de la pose doit survivre"
+    assert m["herbe_rgb"] == [1, 2, 3], "la pose prime sur la mesure"
+    assert m["haie_rgb"] == [8, 8, 8], "ce que la pose ne dit pas vient de la photo"
+
+
+def test_sans_materiaux_dans_la_pose_on_garde_la_mesure():
+    m = EB.materiaux_scene({}, herbe=[9, 9, 9], haie=[8, 8, 8])
+    assert m == {"herbe_rgb": [9, 9, 9], "haie_rgb": [8, 8, 8]}

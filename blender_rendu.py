@@ -349,6 +349,9 @@ def materiaux(reglages=None):
         # points, et un vert-jaune sec devient un gris-vert. Pose sur la photo,
         # cela se lit comme une bande d'ombre, alors que rien n'est assombri.
         "herbe": _mat_herbe(MP.saturer(r.get("herbe_rgb", (104, 120, 74)))),
+        # ⚠️ UNE TOISON N'EST PAS BLANCHE. Sale, grise et mate : un blanc
+        # pur ferait une tache plus claire que le ciel a l'horizon.
+        "laine": _mat("laine", (176, 170, 158), 0.93, 0.0),
         "sol_ombre": _mat("sol_ombre", (120, 130, 95), 0.95, 0.0),
     }
 

@@ -734,6 +734,107 @@ def couleur_vegetation(chemin_photo, horizon_v):
     return [float(x) for x in np.median(v, axis=0)]
 
 
+# ------------------------------------------------------------------ moutons
+#: Brebis de race rustique, debout, tete baissee. Longueur museau-queue,
+#: hauteur au garrot, largeur. Ordres de grandeur, pas une morphologie.
+MOUTON_L, MOUTON_H, MOUTON_l = 1.10, 0.75, 0.40
+
+#: Ecart minimal entre deux betes, et retrait du bord de l'enceinte.
+MOUTON_ECART, MOUTON_RETRAIT = 3.0, 4.0
+
+
+def _mouton(bloc, x, y, zs, cap):
+    """Une brebis : corps, tete baissee, quatre pattes. 14 quads."""
+    c, s = math.cos(cap), math.sin(cap)
+
+    def P(u, v, w):
+        """u le long du corps, v en travers, w la hauteur."""
+        return [x + u * c - v * s, y + u * s + v * c, zs + w]
+
+    hp = 0.34                                   # hauteur de patte
+    hc, lc = MOUTON_H - hp, MOUTON_L * 0.62     # corps
+    dl = MOUTON_l / 2.0
+    # corps : un prisme a six faces, legerement plus haut a l'avant
+    a = [P(-lc / 2, -dl, hp), P(lc / 2, -dl, hp), P(lc / 2, dl, hp), P(-lc / 2, dl, hp)]
+    b = [P(-lc / 2, -dl, hp + hc * 0.92), P(lc / 2, -dl, hp + hc),
+         P(lc / 2, dl, hp + hc), P(-lc / 2, dl, hp + hc * 0.92)]
+    for q in ((a[0], a[1], a[2], a[3]), (b[3], b[2], b[1], b[0]),
+              (a[0], a[3], b[3], b[0]), (a[1], b[1], b[2], a[2]),
+              (a[0], b[0], b[1], a[1]), (a[3], a[2], b[2], b[3])):
+        bloc["f"].append(_quad(bloc["v"], *[list(z) for z in q]))
+    # tete : un petit bloc avance et baisse, comme une bete qui broute
+    t = MOUTON_l * 0.34
+    h0, h1 = hp + hc * 0.25, hp + hc * 0.70
+    t0 = [P(lc / 2, -t, h0), P(lc / 2 + 0.26, -t, h0 - 0.10),
+          P(lc / 2 + 0.26, t, h0 - 0.10), P(lc / 2, t, h0)]
+    t1 = [P(lc / 2, -t, h1), P(lc / 2 + 0.26, -t, h1 - 0.10),
+          P(lc / 2 + 0.26, t, h1 - 0.10), P(lc / 2, t, h1)]
+    for q in ((t0[0], t0[1], t0[2], t0[3]), (t1[3], t1[2], t1[1], t1[0]),
+              (t0[1], t1[1], t1[2], t0[2]), (t0[0], t0[3], t1[3], t1[0])):
+        bloc["f"].append(_quad(bloc["v"], *[list(z) for z in q]))
+    # pattes : quatre batonnets carres
+    r = 0.045
+    for du, dv in ((lc * 0.34, dl * 0.62), (lc * 0.34, -dl * 0.62),
+                   (-lc * 0.34, dl * 0.62), (-lc * 0.34, -dl * 0.62)):
+        p0 = [P(du - r, dv - r, 0.0), P(du + r, dv - r, 0.0),
+              P(du + r, dv + r, 0.0), P(du - r, dv + r, 0.0)]
+        p1 = [P(du - r, dv - r, hp), P(du + r, dv - r, hp),
+              P(du + r, dv + r, hp), P(du - r, dv + r, hp)]
+        for k in range(4):
+            j = (k + 1) % 4
+            bloc["f"].append(_quad(bloc["v"], list(p0[k]), list(p0[j]),
+                                   list(p1[j]), list(p1[k])))
+
+
+def geometrie_moutons(scn, sol_abs, E0, N0, dmax=400.0, nombre=14, graine=19):
+    """Des brebis a l'echelle, posees dans l'inter-rang.
+
+    ⚠️ CE N'EST PAS UN ORNEMENT, C'EST UNE ECHELLE. Sur une centrale
+    agri-compatible en pature ovine, rien ne dit mieux la taille d'une table
+    qu'un animal connu de tous, pose a cote. Une legende ne le fait pas, et une
+    silhouette humaine fait « rendu d'agence » ; le mouton est l'echelle du
+    site lui-meme. Demande du chef de projet le 03/10/2026.
+
+    Elles paissent l'INTER-RANG, jamais sous les modules — on les y verrait a
+    peine — ni sur les surfaces dures, qui ne se paturent pas. Faute d'enceinte
+    on ne monte rien : sans elle on ne sait pas ou est la pature.
+    """
+    from shapely.geometry import MultiPoint, Point, Polygon
+    from shapely.ops import unary_union
+
+    lignes = scn.lignes.get("cloture") if hasattr(scn, "lignes") else None
+    if not lignes or not getattr(scn, "tables", None):
+        return None
+    cl = Polygon([(float(a), float(b)) for a, b, *_ in lignes[0]["pts"]]).buffer(0)
+    if not cl.is_valid or cl.area <= 0:
+        return None
+    pature = cl.buffer(-MOUTON_RETRAIT)
+    sous_tables = unary_union([Polygon([(float(p[0]), float(p[1])) for p in t.q])
+                               .buffer(0.6) for t in scn.tables])
+    import ouvrages_techniques as _OT
+    dur = unary_union(_OT._polygones_durs(scn, E0, N0, dmax) or [])
+    libre = pature.difference(sous_tables).difference(dur.buffer(1.0))
+    if libre.is_empty:
+        return None
+
+    rng = np.random.default_rng(graine)
+    x0, y0, x1, y1 = libre.bounds
+    bloc, poses = {"v": [], "f": []}, []
+    for _ in range(nombre * 400):
+        if len(poses) >= nombre:
+            break
+        p = Point(rng.uniform(x0, x1), rng.uniform(y0, y1))
+        if not libre.contains(p):
+            continue
+        if math.hypot(p.x - E0, p.y - N0) > dmax:
+            continue
+        if any(math.hypot(p.x - q[0], p.y - q[1]) < MOUTON_ECART for q in poses):
+            continue
+        poses.append((p.x, p.y))
+        _mouton(bloc, p.x, p.y, sol_abs(p.x, p.y), rng.uniform(0, 2 * math.pi))
+    return bloc if bloc["f"] else None
+
+
 def materiaux_scene(pose, herbe, haie):
     """Materiaux de la scene : ce que la photo mesure, puis ce que la pose impose.
 
@@ -822,6 +923,10 @@ def exporter(num, sortie, pose=None, scn=None, dossier=None):
     # et au meme z, elles se battent pour chaque pixel. Voir `decouper_sol`.
     herbe = sol_du_site(scn, sol_abs,
                         durs=OT._polygones_durs(scn, E0, N0, portee))
+    # UNE ECHELLE, PAS UN ORNEMENT. Voir `geometrie_moutons`.
+    moutons = (geometrie_moutons(scn, sol_abs, E0, N0, dmax=portee,
+                                 nombre=int(pose.get("moutons", 0)))
+               if pose.get("moutons") else None)
     # LES OUVRAGES TECHNIQUES FONT PARTIE DU RENDU, toujours. Ils manquaient
     # jusqu'au 23/09/2026 : le montage de Saint-Cyr montrait des poteaux la ou
     # le plan porte un portail a douze metres et une aire d'aspiration a un
@@ -869,6 +974,7 @@ def exporter(num, sortie, pose=None, scn=None, dossier=None):
             {"materiau": "cadre", **local(cadre)},
             {"materiau": "bois", **local(bois)},
             {"materiau": "grillage", **local(grillage)},
+            *([{"materiau": "laine", **local(moutons)}] if moutons else []),
             {"materiau": "haie", **local(haie)},
             {"materiau": "feuillage", **local(cartes)},
             {"materiau": "branche", **local(bois_haie)},

@@ -544,6 +544,48 @@ def aires_de_citerne(scn, cat="refroidissement", part=PART_CITERNE):
     return [o for a, o in cands if a < part * plafond]
 
 
+#: Au-dela de cette largeur effective, une polyligne de piste n'est plus un
+#: ruban mais un CONTOUR. Une voie d'engins fait 3 a 6 m, une voirie lourde
+#: jusqu'a 10 ; quinze metres laisse la marge et exclut les contours de site,
+#: mesures a 74 et 80 m sur Saint-Aubin.
+LARGEUR_PISTE_MAX = 15.0
+
+#: Largeur a donner a un axe qu'on dilate, faute de mieux. Les contrats
+#: `generateur-dp` portent la vraie valeur sous `pistes_plan.largeur_m`.
+LARGEUR_PISTE_DEFAUT = 5.0
+
+
+def largeur_effective(pts):
+    """`2 x aire / perimetre` : pour un ruban long et mince, c'est sa LARGEUR."""
+    a = np.asarray(anneau(pts), float)[:, :2]
+    if len(a) < 3:
+        return 0.0
+    x, y = a[:, 0], a[:, 1]
+    aire = abs(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1))) / 2.0
+    per = float(np.linalg.norm(np.diff(np.vstack([a, a[:1]]), axis=0), axis=1).sum())
+    return 2.0 * aire / per if per > 1e-9 else 0.0
+
+
+def est_un_axe(pts, seuil=LARGEUR_PISTE_MAX):
+    """Dit si une polyligne de piste est un AXE FERME plutot qu'un ruban.
+
+    ⚠️ CERTAINS PLANS TRACENT LA PISTE PAR SON AXE. La polyligne fait alors le
+    tour du parc et se referme ; la remplir donne l'aire du CONTOUR, donc le
+    site entier, et non celle de la voie.
+
+    Mesure du 03/10/2026 sur Saint-Aubin-sur-Loire, contrat `generateur-dp` :
+    deux des quatre pistes sortaient a 24 627 et 21 635 m2 pour 2 998 et 585
+    declares, avec une largeur effective de 80 et 74 m. La scene portait 2,72 ha
+    de grave pour 0,68 ha de pistes, et le chef de projet a vu « beaucoup trop
+    de beton apparent » la ou il n'attendait qu'une piste et de l'herbe.
+
+    ⚠️ LE CRITERE N'ECARTE QUE LES CONTOURS DE SITE. Une petite aire — une aire
+    d'aspiration de 8 x 4 m — a une largeur effective de 2,7 m et reste une
+    surface dure a part entiere ; c'est bien ce qu'on veut.
+    """
+    return largeur_effective(pts) > seuil
+
+
 def _polygones_durs(scn, E0, N0, dmax):
     """Polygones des surfaces dures A CREER, dans la portee."""
     from shapely.geometry import Polygon
@@ -577,7 +619,15 @@ def _polygones_durs(scn, E0, N0, dmax):
             c = a.mean(axis=0)
             if math.hypot(c[0] - E0, c[1] - N0) > dmax:
                 continue
-            p = Polygon(a).buffer(0)
+            if cat == "piste" and est_un_axe(a):
+                # ⚠️ CE TRACE EST UN AXE, PAS UN RUBAN : le remplir donnerait
+                # l'aire du contour, donc le site entier. On le dilate a la
+                # largeur d'une voie. Voir `est_un_axe`.
+                from shapely.geometry import LineString
+                p = LineString(a).buffer(LARGEUR_PISTE_DEFAUT / 2.0,
+                                         cap_style=2, join_style=2)
+            else:
+                p = Polygon(a).buffer(0)
             if p.is_valid and p.area > 0.5:
                 out.append(p)
     return out

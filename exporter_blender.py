@@ -269,7 +269,36 @@ def couleur_du_sol(chemin_photo, horizon, bande=0.18):
     return [float(x) for x in np.median(a[v0:v1].reshape(-1, 3), axis=0)]
 
 
-def sol_du_site(scn, sol_abs, marge=6.0, verbose=True):
+#: Retrait applique sous les surfaces dures avant de decouper le sol, pour que
+#: les deux ne se touchent pas exactement au bord.
+JEU_DECOUPE = 0.05
+
+
+def decouper_sol(emprise, durs, jeu=JEU_DECOUPE):
+    """Retire du sol du site ce que les surfaces dures recouvrent.
+
+    ⚠️ DEUX SURFACES COPLANAIRES AU MEME Z SE BATTENT POUR CHAQUE PIXEL. Le sol
+    du site et les pistes suivent tous deux le MNT : la ou ils se recouvrent
+    ils sont a la meme altitude, et le moteur choisit l'un ou l'autre sans
+    regle. Mesure du 03/10/2026 sur Saint-Aubin-sur-Loire : 4 918 m2 de
+    recouvrement, soit 58 % de la piste. Le chef de projet a vu une piste
+    « qui n'a pas une forme de piste et n'est meme pas continue », et du brun
+    qui ressortait par plaques au milieu de la grave.
+
+    Ni le materiau ni l'ordre de montage n'y peuvent rien : il faut que les
+    deux surfaces ne se recouvrent plus.
+    """
+    from shapely.ops import unary_union
+    if emprise is None or emprise.is_empty:
+        return emprise
+    durs = [d for d in (durs or []) if d is not None and not d.is_empty]
+    if not durs:
+        return emprise
+    reste = emprise.difference(unary_union(durs).buffer(jeu))
+    return reste if not reste.is_empty else emprise
+
+
+def sol_du_site(scn, sol_abs, marge=6.0, verbose=True, durs=None):
     """Sol OPAQUE sous la NAPPE, et pas sur toute l'emprise.
 
     A QUOI IL SERT, ET DONC JUSQU'OU IL DOIT ALLER. Sa seule raison d'etre est
@@ -304,6 +333,7 @@ def sol_du_site(scn, sol_abs, marge=6.0, verbose=True):
         cl = Polygon([(float(a), float(b)) for a, b in lignes[0]["pts"]])
         if cl.is_valid and cl.area > 0:
             emprise = emprise.intersection(cl)
+    emprise = decouper_sol(emprise, durs)
     if emprise.is_empty:
         return None
 
@@ -788,7 +818,10 @@ def exporter(num, sortie, pose=None, scn=None, dossier=None):
     bois, grillage = geometrie_cloture(scn, sol_abs, E0, N0, dmax=portee,
                                        ouvertures=ouvertures)
     sol = capteur_ombre(sol_rel)
-    herbe = sol_du_site(scn, sol_abs)
+    # ⚠️ LE SOL DU SITE NE DOIT PAS RECOUVRIR LES SURFACES DURES : coplanaires
+    # et au meme z, elles se battent pour chaque pixel. Voir `decouper_sol`.
+    herbe = sol_du_site(scn, sol_abs,
+                        durs=OT._polygones_durs(scn, E0, N0, portee))
     # LES OUVRAGES TECHNIQUES FONT PARTIE DU RENDU, toujours. Ils manquaient
     # jusqu'au 23/09/2026 : le montage de Saint-Cyr montrait des poteaux la ou
     # le plan porte un portail a douze metres et une aire d'aspiration a un

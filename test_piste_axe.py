@@ -92,3 +92,33 @@ def test_un_axe_ferme_est_dilate_et_non_rempli():
 def test_un_ruban_est_rempli_tel_quel():
     polys = OT._polygones_durs(_Scn([_ruban(200.0, 5.0)]), 100.0, 0.0, 400.0)
     assert sum(p.area for p in polys) == pytest.approx(1000.0, rel=0.05)
+
+
+# --------------------------------- le sol du site et les surfaces dures
+def test_le_sol_du_site_est_decoupe_par_les_surfaces_dures():
+    """⚠️ DEUX SURFACES COPLANAIRES AU MEME Z SE BATTENT POUR CHAQUE PIXEL.
+
+    Le sol du site et les pistes suivent tous deux le MNT : la ou ils se
+    recouvrent, ils sont a la meme altitude et le moteur choisit l'un ou
+    l'autre par pixel. Mesure du 03/10/2026 sur Saint-Aubin : 4 918 m2 de
+    recouvrement, soit 58 % de la piste. Le chef de projet a vu une piste
+    « qui n'a pas une forme de piste et n'est meme pas continue », et du brun
+    qui ressortait par plaques.
+
+    Le sol doit donc etre DECOUPE par ce qui se pose dessus.
+    """
+    import exporter_blender as EB
+    from shapely.geometry import Polygon
+    carre = Polygon([(0, 0), (100, 0), (100, 100), (0, 100)])
+    bande = Polygon([(40, -10), (60, -10), (60, 110), (40, 110)])
+    reste = EB.decouper_sol(carre, [bande])
+    assert reste.area == pytest.approx(100*100 - 20*100, rel=0.01), (
+        f"{reste.area:.0f} m2 : la bande n'a pas ete retiree")
+    assert reste.intersection(bande).area < 1.0, "il reste du recouvrement"
+
+
+def test_sans_surface_dure_le_sol_est_intact():
+    import exporter_blender as EB
+    from shapely.geometry import Polygon
+    carre = Polygon([(0, 0), (50, 0), (50, 50), (0, 50)])
+    assert EB.decouper_sol(carre, []).area == pytest.approx(2500.0)

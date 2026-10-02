@@ -882,6 +882,61 @@ def traits_verticaux(a, garde, largeur_max=TRAIT_LARGEUR_MAX,
     return m.astype(float)
 
 
+# ------------------------------------------------- ce que le RELIEF cache
+PORTEE_RELIEF, PAS_RELIEF = 2000.0, 8.0
+
+
+def horizon_relief(cam, E0, N0, mnt, portee=PORTEE_RELIEF, pas=PAS_RELIEF,
+                   zoeil=None):
+    """Ligne d'horizon du RELIEF, en pixels, colonne par colonne.
+
+    Pour chaque colonne de l'image — donc chaque azimut — on suit le rayon au
+    sol et on garde le plus grand angle d'elevation rencontre. C'est la crete
+    qui barre la vue dans cette direction.
+
+    ⚠️ `sol_ombre` EST UN CAPTEUR D'OMBRE, PAS UN ECRAN. Dans Cycles, un
+    `is_shadow_catcher` est transparent aux rayons camera : il recoit les
+    ombres et ne masque rien. La chaine dessinait donc tout le parc, qu'un
+    talus soit devant ou non. Tant que le point de vue DOMINE le site le defaut
+    ne se voit pas — sur la vue eloignee de Joux-la-Ville le relief ne cachait
+    que 3 tables sur 60. Depuis le chemin au sud, ou l'oeil est 5,3 m SOUS le
+    parc, il en cache 45.
+    """
+    import numpy as _np
+    W = int(cam.W)
+    if zoeil is None:
+        zoeil = float(_np.asarray(mnt.altitude(E0, N0)).ravel()[0]) + cam.h
+    d = _np.arange(pas, portee + pas, pas)
+    out = _np.full(W, _np.nan)
+    for x in range(W):
+        az = cam.azimut + _np.degrees(_np.arctan((x + 0.5 - cam.cx) / cam.f_px))
+        E = E0 + d * _np.sin(_np.radians(az))
+        N = N0 + d * _np.cos(_np.radians(az))
+        z = _np.asarray(mnt.altitude(E, N), float).ravel()
+        ang = _np.degrees(_np.arctan2(z - zoeil, d)).max()
+        out[x] = cam.cy + cam.f_px * _np.tan(_np.radians(cam.tangage - ang))
+    return out
+
+
+def masque_relief(cam, E0, N0, mnt, portee=PORTEE_RELIEF, pas=PAS_RELIEF,
+                  zoeil=None, adouci=1.2):
+    """Masque de ce que le relief cache : 1 sous la crete, 0 au-dessus.
+
+    ⚠️ IL NE VAUT QUE POUR DES OBJETS AU-DELA DE LA CRETE. Un ouvrage plus
+    PROCHE que la crete peut tres bien se projeter sous elle et rester
+    visible. A Joux la crete est a 106 m et le parc a 121-306 m, donc la regle
+    s'applique ; sur une vue ou l'on monte des ouvrages en deca, il faut
+    masquer par la distance et non par l'angle.
+    """
+    import numpy as _np
+    from scipy import ndimage as _nd
+    H, W = int(cam.H), int(cam.W)
+    hz = horizon_relief(cam, E0, N0, mnt, portee, pas, zoeil)
+    ys = _np.arange(H)[:, None]
+    m = (ys > _np.nan_to_num(hz, nan=H + 1.0)[None, :]).astype(float)
+    return _nd.gaussian_filter(m, adouci)
+
+
 def masque_complet(photo, rendu, plages=None, verbose=True, **kw):
     """Le masque de premier plan ENTIER : garde, remontee et traits.
 

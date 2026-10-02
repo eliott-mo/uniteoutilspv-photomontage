@@ -212,3 +212,55 @@ def test_la_page_convertit_la_focale_sur_la_diagonale(gabarit):
     assert diviseur == "Math.hypot(D.photo.largeur, D.photo.hauteur)", (
         f"la page divise par {diviseur!r} : c'est une convention par COTE. "
         f"Il faut la diagonale en pixels.")
+
+
+# ------------------------------------------------- d'ou vient la position de depart
+def test_une_position_donnee_prime_sur_le_rapport_et_sur_l_exif():
+    """⚠️ UN POINT SAISI A LA MAIN PEUT ETRE FAUX DE PLUS DE CENT METRES.
+
+    Mesure du 02/10/2026 sur Joux-la-Ville, vue `Lointain.jpg` : le point du
+    rapport placait la camera a 444 m du parc, alors que la largeur apparente
+    de la carriere en demandait pres de 600. Sans moyen de poser le depart
+    ailleurs, la page s'ouvrait a cent metres de la verite et les curseurs,
+    bornes a 40 m, ne pouvaient pas l'y amener.
+    """
+    lon, lat, src = PC._depart_position(
+        (47.5, 3.8), {"lat": 1.0, "lon": 2.0, "cap": 10.0, "source": "Saisie"},
+        {"lat": 9.0, "lon": 9.0}, "x.jpg")
+    assert (lat, lon) == (47.5, 3.8)
+    assert "donnee" in src
+
+
+def test_sans_position_donnee_le_rapport_prime_sur_l_exif():
+    lon, lat, src = PC._depart_position(
+        None, {"lat": 1.0, "lon": 2.0, "cap": None, "source": "Saisie"},
+        {"lat": 9.0, "lon": 9.0}, "x.jpg")
+    assert (lat, lon) == (1.0, 2.0)
+    assert "Saisie" in src
+
+
+def test_sans_rapport_on_retombe_sur_l_exif():
+    lon, lat, src = PC._depart_position(None, None, {"lat": 9.0, "lon": 8.0},
+                                        "x.jpg")
+    assert (lat, lon) == (9.0, 8.0)
+    assert "EXIF" in src
+
+
+def test_sans_aucune_position_c_est_une_erreur():
+    with pytest.raises(ValueError, match="x.jpg"):
+        PC._depart_position(None, None, {"lat": None, "lon": None}, "x.jpg")
+
+
+def test_les_curseurs_est_nord_couvrent_l_erreur_d_un_point_saisi(gabarit):
+    """40 m ne suffisent pas : un point saisi rate de plus de 100 m.
+
+    Le curseur sert a RATTRAPER la position de depart. Le borner a moins que
+    l'erreur courante de cette position rend la page inutilisable sans
+    retoucher le depart — ce qui est arrive sur Joux-la-Ville.
+    """
+    for axe in ("est", "nord"):
+        m = re.search(rf'id="{axe}" min="(-?[\d.]+)" max="(-?[\d.]+)"', gabarit)
+        assert m, f"curseur {axe} introuvable"
+        assert float(m.group(1)) <= -150 and float(m.group(2)) >= 150, (
+            f"curseur {axe} borne a [{m.group(1)}, {m.group(2)}] m : trop "
+            f"etroit pour rattraper un point saisi a la main")

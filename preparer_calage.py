@@ -157,9 +157,36 @@ def point_du_rapport(rapport, nom_photo, exiger=False):
     return None
 
 
+def _depart_position(position, pt, ex, nom):
+    """D'ou vient la position de depart : (lon, lat, source).
+
+    ⚠️ UN POINT SAISI A LA MAIN N'EST PAS UNE MESURE. Dans un rapport
+    photos-geoloc, `source_position: "Saisie"` veut dire que le chef de projet
+    a clique sur une carte, de memoire. Mesure du 02/10/2026 sur Joux-la-Ville,
+    vue `Lointain.jpg` : le point placait la camera a 444 m du parc quand la
+    largeur apparente de la carriere en demandait pres de 600, et le cap saisi
+    etait a plus de quinze degres. C'est pourquoi `position` existe — pour
+    poser le depart ailleurs quand on a mieux que le clic.
+
+    L'ordre est celui de la confiance : ce qu'on donne explicitement, puis le
+    point replace du rapport, puis l'EXIF brut.
+    """
+    if position is not None:
+        lat, lon = (float(v) for v in position)
+        return lon, lat, "donnee en argument"
+    if pt is not None:
+        return pt["lon"], pt["lat"], f"rapport ({pt['source']})"
+    if ex.get("lon") is not None:
+        return ex["lon"], ex["lat"], "EXIF (brut, 5 a 10 m)"
+    raise ValueError(
+        f"{nom} n'a ni geolocalisation EXIF ni point dans le rapport fourni, "
+        f"et aucune position n'a ete donnee. Sans position de depart, la page "
+        f"ne s'ouvre sur rien.")
+
+
 def preparer(plan, photo, sortie, azimut=None, tangage=0.0, roulis=0.0,
              hauteur_oeil=1.60, rogner_bas=0, titre=None, rapport=None,
-             vue=None, eq35=None, verbose=True):
+             vue=None, eq35=None, position=None, verbose=True):
     """Ecrit la page de calage. Rend le dictionnaire de depart.
 
     `plan` est un DXF ou un dossier de contrat, indifferemment.
@@ -188,24 +215,13 @@ def preparer(plan, photo, sortie, azimut=None, tangage=0.0, roulis=0.0,
 
     pt = (point_du_rapport(rapport, vue or photo, exiger=bool(vue))
           if rapport else None)
-    if pt is not None:
-        lon, lat = pt["lon"], pt["lat"]
-        if azimut is None and pt["cap"] is not None:
-            azimut = pt["cap"]
-        if verbose:
-            print(f"  position du rapport ({pt['source']}) : "
-                  f"{lat:.6f}, {lon:.6f}"
-                  + (f" | cap {pt['cap']:.0f} deg" if pt["cap"] is not None
-                     else " | sans cap"))
-    elif ex["lon"] is not None:
-        lon, lat = ex["lon"], ex["lat"]
-        if verbose:
-            print(f"  position EXIF (brute, 5 a 10 m) : {lat:.6f}, {lon:.6f}")
-    else:
-        raise ValueError(
-            f"{Path(photo).name} n'a ni geolocalisation EXIF ni point dans le "
-            f"rapport fourni. Sans position de depart, la page ne s'ouvre sur "
-            f"rien.")
+    if pt is not None and azimut is None and pt["cap"] is not None:
+        azimut = pt["cap"]
+    lon, lat, source = _depart_position(position, pt, ex, Path(photo).name)
+    if verbose:
+        print(f"  position de depart ({source}) : {lat:.6f}, {lon:.6f}"
+              + (f" | cap {pt['cap']:.0f} deg"
+                 if pt and pt["cap"] is not None else ""))
     est, nord = (float(v) for v in terrain.l93(lon, lat))
 
     im = Image.open(photo)
@@ -335,6 +351,9 @@ def main():
     p.add_argument("--rapport",
                    help="carte photos-geoloc : sa position replacee et son "
                         "cap calibre priment sur l'EXIF")
+    p.add_argument("--position", metavar="LAT,LON",
+                   help="position de depart, quand on a mieux que le point "
+                        "du rapport : elle prime sur lui et sur l'EXIF")
     p.add_argument("--eq35", type=float,
                    help="focale equivalente 35 mm, quand l'EXIF ne la porte "
                         "pas. A declarer d'apres le modele de telephone.")
@@ -353,7 +372,16 @@ def main():
         plan, photo, sortie, rapport = (*a.args, a.rapport)
     else:
         p.error("donner PLAN PHOTO SORTIE, ou --projet NOM PHOTO")
-    preparer(plan, photo, sortie, azimut=a.azimut, tangage=a.tangage,
+    pos = None
+    if a.position:
+        try:
+            pos = tuple(float(v) for v in a.position.split(","))
+            if len(pos) != 2:
+                raise ValueError
+        except ValueError:
+            p.error("--position attend LAT,LON en degres decimaux")
+    preparer(plan, photo, sortie, position=pos, azimut=a.azimut,
+             tangage=a.tangage,
              roulis=a.roulis, hauteur_oeil=a.oeil, rapport=rapport,
              vue=a.vue, eq35=a.eq35, rogner_bas=a.rogner_bas, titre=a.titre)
     return 0

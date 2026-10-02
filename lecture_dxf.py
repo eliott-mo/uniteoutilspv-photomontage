@@ -22,7 +22,10 @@ MOTIF_OPTIMISED = "optimised"
 LAYER_TOPO = "-TopoNiveau"
 MOTIFS_LIGNES = {
     "cloture": ("cloture", "clôture"),
-    "piste": ("piste",),
+    # « road » est le nom que PVcase donne a ses voies. Sans lui, la piste
+    # etait lue puis jetee en silence — 2 370 m2 sur Joux-la-Ville. Le motif
+    # s'arrete a la voie : son AXE est ecarte par `AXES`, voir plus bas.
+    "piste": ("piste", "road"),
     "plateforme": ("plateforme",),
     "voirie": ("voirie",),
     "haie": ("haie",),
@@ -56,6 +59,17 @@ MOTIFS_LIGNES = {
 VOLUMES = ("pdl", "local", "sdis", "portail", "bess", "refroidissement")
 
 
+#: Couches d'AXE : une ligne de construction, jamais un ouvrage.
+#:
+#: PVcase double chaque voie d'un `... Center Line`, et en pose plus que de
+#: voies — seize contre onze sur Sarnois IND10a. Comme `piste` est dans les
+#: SURFACES du montage, ce qui y tombe devient du sol : un axe monte en
+#: surface donne un ruban de largeur nulle pose en travers des vraies pistes.
+#: Le rejet porte sur l'axe et non sur le mot « road », donc il vaut aussi
+#: pour `PVcase Corridor Center Line` et les autres.
+AXES = ("center line", "centerline", "centre line")
+
+
 def _categorie(couche):
     """Categorie d'une couche, ou None.
 
@@ -64,8 +78,13 @@ def _categorie(couche):
     attrapait `UNI_VRD_Stockage_Logistique` de Sarnois — une aire de 962 m2 —
     et le montage en faisait un conteneur de 39 x 27 m. Le motif est resserre
     sur « local », et la regle VRD garde le reste.
+
+    ⚠️ UN AXE N'EST PAS UN OUVRAGE, et il porte le meme nom que lui a un
+    suffixe pres. Voir `AXES`.
     """
     lay = _sans_accents(couche).lower()
+    if any(a in lay for a in AXES):
+        return None
     for cat, motifs in MOTIFS_LIGNES.items():
         if cat in VOLUMES and "vrd" in lay:
             continue

@@ -799,7 +799,7 @@ function majEtat() {
     + `${(P.nord-DEPART.nord>=0?'+':'')}${(P.nord-DEPART.nord).toFixed(1)} m du GPS)\n`
     + `<b>Sol</b> ${cam.zsol.toFixed(2)} m NGF &middot; <b>&oelig;il</b> ${(cam.zsol+P.hauteur).toFixed(2)} m\n`
     + `<b>Champ</b> ${hfov.toFixed(1)}&deg; &middot; focale ${P.f_px.toFixed(0)} px `
-    + `(${(P.f_px*36/D.photo.largeur).toFixed(1)} mm eq. 35)\n`
+    + `(${(P.f_px*43.267/Math.hypot(D.photo.largeur, D.photo.hauteur)).toFixed(1)} mm eq. 35)\n`
     + (D.soleil ? `<b>Soleil</b> azimut ${D.soleil.azimut.toFixed(0)}&deg;, hauteur `
         + `${D.soleil.elevation.toFixed(0)}&deg; (${D.soleil.instant})\n` : '')
     + (rms == null ? '' : `<b>&Eacute;cart moyen</b> ${rms.toFixed(1)} px sur ${ec.length} points`);

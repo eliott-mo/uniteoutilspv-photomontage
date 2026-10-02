@@ -187,3 +187,28 @@ def test_un_fichier_qui_n_est_pas_une_carte_refuse_si_on_exige(tmp_path):
     f.write_text("<html>rien</html>", encoding="utf-8")
     with pytest.raises(ValueError, match="donnees-carte"):
         PC.point_du_rapport(f, "IMG_0001.jpg", exiger=True)
+
+
+def test_la_page_convertit_la_focale_sur_la_diagonale(gabarit):
+    """L'equivalent 35 mm affiche se lit sur la DIAGONALE, pas sur un cote.
+
+    ⚠️ CE CHIFFRE EST LU PAR LE CHEF DE PROJET pendant le calage, et c'est le
+    seul repere qu'il ait pour juger si la focale trouvee est plausible face a
+    la fiche de son telephone. Par le grand cote, un 4:3 sort 4 % trop long —
+    27,0 mm pour un 26 mm sur 2048 x 1536 — et un ecart de 4 % sur la focale
+    vaut 70 m de recul au calage. Un faux repere coute l'aller-retour que la
+    page est faite pour eviter.
+
+    Le depot porte la regle juste dans `camera.focale_px_depuis_exif` depuis le
+    23/09/2026 ; elle n'avait pas ete propagee ici.
+    """
+    m = re.search(r"\$\{\(P\.f_px\s*\*\s*([0-9.]+)\s*/\s*(.+?)\)"
+                  r"\.toFixed\(1\)\} mm eq\. 35", gabarit)
+    assert m, "la conversion f_px -> mm eq. 35 a disparu du gabarit"
+    facteur, diviseur = m.group(1), m.group(2).strip()
+    assert facteur == "43.267", (
+        f"la page multiplie par {facteur} : seule la diagonale du 24 x 36 "
+        f"(43,267 mm) convient.")
+    assert diviseur == "Math.hypot(D.photo.largeur, D.photo.hauteur)", (
+        f"la page divise par {diviseur!r} : c'est une convention par COTE. "
+        f"Il faut la diagonale en pixels.")

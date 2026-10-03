@@ -162,6 +162,48 @@ class _ScnMixte:
         }
 
 
+def test_l_ondulation_ne_perce_pas_la_piste():
+    """⚠️⚠️ ONDULER PUIS UNIR PERCE LA SURFACE ; IL FAUT UNIR PUIS ONDULER.
+
+    Deux pistes qui se recouvrent, ondulees separement, voient leurs bords
+    diverger a la jonction et laissent un CHAPELET DE BRECHES. Mesure du
+    03/10/2026 sur Saint-Aubin : 575 trous parasites de 0,04 a 0,3 m2, sortis
+    au rendu comme des triangles noirs perces dans la grave.
+    """
+    from shapely.geometry import Polygon
+    scn = _ScnDeuxPistes()
+    u = unary_union(OT._polygones_durs(scn, 100.0, 0.0, 500.0))
+    petits = [r for r in u.interiors if Polygon(r).area < OT.BRECHE_MAX]
+    assert not petits, (
+        f"{len(petits)} breches de {sum(Polygon(r).area for r in petits):.2f} m2 "
+        f"a la jonction : la piste est percee")
+
+
+def test_les_breches_de_calcul_sont_bouchees_pas_les_vrais_trous():
+    """Le seuil doit separer une lucarne de calcul de l'interieur d'une boucle."""
+    from shapely.geometry import Polygon
+    boucle = _boucle_avec_trou()
+    assert OT.boucher_brechettes(boucle).area == pytest.approx(boucle.area), (
+        "l'interieur de la boucle a ete rempli : 20 000 m2 de grave inventes")
+    perce = Polygon([(0, 0), (60, 0), (60, 60), (0, 60)],
+                    [[(10, 10), (11, 10), (11, 11), (10, 11)]])
+    assert OT.boucher_brechettes(perce).area == pytest.approx(3600.0), (
+        "la brechette de 1 m2 n'a pas ete bouchee")
+
+
+class _ScnDeuxPistes:
+    """Deux pistes qui se recouvrent, comme il est d'usage sur un plan."""
+
+    def __init__(self):
+        self.tables = []
+        self.lignes = {"piste": [
+            {"pts": [(0, 0), (200, 0), (200, 6), (0, 6)], "fermee": True,
+             "couche": "piste_a_creer"},
+            {"pts": [(100, -60), (106, -60), (106, 60), (100, 60)], "fermee": True,
+             "couche": "piste_a_creer"},
+        ]}
+
+
 def test_une_cote_reglementaire_n_est_pas_ondulee():
     """⚠️ UNE AIRE D'ASPIRATION FAIT 8 x 4 m PARCE QUE LE SDIS L'EXIGE.
 

@@ -550,6 +550,13 @@ def aires_de_citerne(scn, cat="refroidissement", part=PART_CITERNE):
 #: mesures a 74 et 80 m sur Saint-Aubin.
 LARGEUR_PISTE_MAX = 15.0
 
+#: En deca de cette largeur effective, un trace ferme n'est pas un ruban : une
+#: piste d'engins ne fait pas un metre de large. C'est un AXE dont la polyligne
+#: a ete refermee — un aller-retour sur le meme chemin, ce que font beaucoup de
+#: DXF. Rempli tel quel il rend un eclat de polygone : mesure du 03/10/2026,
+#: 104 m2 de grave en triangle la ou le plan porte une voie de 1 000 m2.
+LARGEUR_PISTE_MINI = 1.5
+
 #: Largeur a donner a un axe qu'on dilate, faute de mieux. Les contrats
 #: `generateur-dp` portent la vraie valeur sous `pistes_plan.largeur_m`.
 LARGEUR_PISTE_DEFAUT = 5.0
@@ -583,14 +590,23 @@ def est_un_axe(pts, seuil=LARGEUR_PISTE_MAX):
     d'aspiration de 8 x 4 m — a une largeur effective de 2,7 m et reste une
     surface dure a part entiere ; c'est bien ce qu'on veut.
     """
-    return largeur_effective(pts) > seuil
+    l = largeur_effective(pts)
+    # ⚠️ UN AXE N'EST PAS SEULEMENT UN CONTOUR. Le critere « 2A/P grand » ne
+    # reconnait que les axes qui ENCLOSENT quelque chose — une boucle autour du
+    # site. Un axe DROIT a une aire nulle, donc 2A/P nul : il passait pour un
+    # ruban degenere et disparaissait purement et simplement. Les deux bouts du
+    # domaine designent donc un axe, et seule la plage du milieu un vrai ruban.
+    # bool() et non le scalaire numpy que rend la comparaison : cette valeur
+    # part dans des conditions et, par le registre, dans du JSON.
+    return bool(l > seuil or l < LARGEUR_PISTE_MINI)
 
 
 def _polygones_durs(scn, E0, N0, dmax):
     """Polygones des surfaces dures A CREER, dans la portee."""
     from shapely.geometry import Polygon
+    from shapely.ops import unary_union
 
-    out = []
+    out, souples = [], []
     for o in englobants(scn) + aires_de_citerne(scn):
         a = anneau(o["pts"])
         c = a.mean(axis=0)
@@ -619,7 +635,10 @@ def _polygones_durs(scn, E0, N0, dmax):
             c = a.mean(axis=0)
             if math.hypot(c[0] - E0, c[1] - N0) > dmax:
                 continue
-            if cat == "piste" and est_un_axe(a):
+            # ⚠️ UNE POLYLIGNE OUVERTE NE PEUT PAS ETRE UN RUBAN : un ruban
+            # delimite une surface, donc il se referme. Ouverte, c'est un axe,
+            # quelle que soit sa forme — y compris parfaitement droite.
+            if cat == "piste" and (not o.get("fermee", True) or est_un_axe(a)):
                 # ⚠️ CE TRACE EST UN AXE, PAS UN RUBAN : le remplir donnerait
                 # l'aire du contour, donc le site entier. On le dilate a la
                 # largeur d'une voie. Voir `est_un_axe`.
@@ -628,10 +647,18 @@ def _polygones_durs(scn, E0, N0, dmax):
                                          cap_style=2, join_style=2)
             else:
                 p = Polygon(a).buffer(0)
-            if cat in CATEGORIES_A_BORD_IRREGULIER:
-                p = bord_irregulier(p, graine=len(out))
-            if p.is_valid and p.area > 0.5:
-                out.append(p)
+            if not (p.is_valid and p.area > 0.5):
+                continue
+            (souples if cat in CATEGORIES_A_BORD_IRREGULIER else out).append(p)
+    if souples:
+        # ⚠️⚠️ ON UNIT D'ABORD, ON ONDULE ENSUITE. Onduler chaque piste
+        # separement puis les unir fait diverger leurs bords la ou elles se
+        # recouvrent, et laisse un CHAPELET DE BRECHES a la jonction : 575
+        # trous parasites de 0,04 a 0,3 m2 sur Saint-Aubin, qui sortaient au
+        # rendu comme des triangles noirs perces dans la piste. Une seule
+        # frontiere, une seule ondulation.
+        q = bord_irregulier(unary_union(souples))
+        out.extend(getattr(q, "geoms", [q]))
     return out
 
 
@@ -727,6 +754,36 @@ def bord_irregulier(poly, amplitude=BORD_AMPLITUDE, pas=BORD_PAS, graine=0):
     return unary_union(out)
 
 
+#: Un trou plus petit que cela dans une surface dure est une BRECHE DE CALCUL,
+#: pas une figure du plan : une piste ne porte pas de lucarne d'un quart de
+#: metre carre. Au-dela, c'est l'interieur d'une boucle de piste, c'est-a-dire
+#: le site lui-meme, et il doit imperativement rester vide.
+BRECHE_MAX = 5.0
+
+
+def boucher_brechettes(u, aire_max=BRECHE_MAX):
+    """Rebouche les lucarnes nees du calcul, et SEULEMENT celles-la.
+
+    ⚠️ DEUX BORDS QUI ONDULENT SEPAREMENT NE SE REJOIGNENT PLUS. La ou une
+    piste ondulee rencontre une plateforme restee droite — ses cotes sont
+    reglementaires — leurs frontieres divergent et laissent une brechette. Elles
+    sortent au rendu comme des triangles noirs perces dans la grave.
+
+    ⚠️ MAIS ON NE BOUCHE PAS LES GRANDS TROUS. L'interieur d'une boucle de
+    piste est le site, avec ses tables ; le remplir rendrait 20 000 m2 de grave
+    la ou le plan n'en porte pas. Le seuil separe les deux, et il est large :
+    les brechettes font 0,04 a 0,3 m2, les vrais trous 20 000.
+    """
+    from shapely.geometry import Polygon
+    from shapely.ops import unary_union
+
+    out = []
+    for g in getattr(u, "geoms", [u]):
+        gardes = [r for r in g.interiors if Polygon(r).area >= aire_max]
+        out.append(Polygon(g.exterior, gardes) if len(gardes) != len(g.interiors) else g)
+    return unary_union(out)
+
+
 def trianguler_surface(u):
     """Triangles qui PAVENT la surface : bords et trous respectes.
 
@@ -767,7 +824,7 @@ def surfaces(scn, sol_abs, E0, N0, dmax=400.0, verbose=True):
     parts = _polygones_durs(scn, E0, N0, dmax)
     if not parts:
         return None
-    u = unary_union(parts)
+    u = boucher_brechettes(unary_union(parts))
     bloc = {"v": [], "f": []}
     for tri in trianguler_surface(u):
         n0 = len(bloc["v"])

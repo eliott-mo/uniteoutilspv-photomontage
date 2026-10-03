@@ -122,3 +122,64 @@ def test_sans_surface_dure_le_sol_est_intact():
     from shapely.geometry import Polygon
     carre = Polygon([(0, 0), (50, 0), (50, 50), (0, 50)])
     assert EB.decouper_sol(carre, []).area == pytest.approx(2500.0)
+
+
+# ------------------------------------- l'axe qui disparaissait sans rien dire
+class _ScnPiste:
+    def __init__(self, pts, fermee=True):
+        self.tables = []
+        self.lignes = {"piste": [{"pts": pts, "fermee": fermee,
+                                  "couche": "piste_lourde_a_creer"}]}
+
+
+def _aire(pts, fermee=True):
+    return sum(p.area for p in OT._polygones_durs(_ScnPiste(pts, fermee),
+                                                  100.0, 50.0, 500.0))
+
+
+def test_un_axe_droit_ne_disparait_pas():
+    """⚠️⚠️ LE CAS LE PLUS COURANT ETAIT LE SEUL A SE PERDRE EN SILENCE.
+
+    Le critere « 2A/P > 15 m » ne reconnait que les axes qui ENCLOSENT quelque
+    chose — une boucle autour du site. Un axe DROIT a une aire nulle, donc 2A/P
+    nul : il tombait du cote « ruban », etait rempli comme un polygone
+    degenere, et sortait a zero. Mesure du 03/10/2026 : 0 m2 rendu la ou le
+    plan porte 1 000 m2 de voie.
+
+    Une desserte rectiligne est pourtant ce qu'on trouve sur la moitie des
+    plans. Sur une planche DP, la piste manquerait tout simplement.
+    """
+    assert _aire([(0, 0), (100, 0), (200, 0)], fermee=False) == pytest.approx(
+        200.0 * OT.LARGEUR_PISTE_DEFAUT, rel=0.05)
+
+
+def test_un_axe_presque_droit_ne_rend_pas_un_eclat():
+    """Pire que de disparaitre : rendre faux.
+
+    Avec un metre de fleche sur deux cents, 2A/P vaut 0,5 m. Le trace passait
+    pour un ruban d'un demi-metre de large et rendait 104 m2 de grave en
+    triangle la ou le plan porte une voie de 1 000 m2.
+    """
+    a = _aire([(0, 0), (100, 1), (200, 0)])
+    assert a == pytest.approx(200.0 * OT.LARGEUR_PISTE_DEFAUT, rel=0.08), (
+        f"{a:.0f} m2 : le trace a ete rempli au lieu d'etre dilate")
+
+
+def test_une_polyligne_ouverte_est_toujours_un_axe():
+    """Un ruban delimite une surface, donc il se referme. Ouvert, c'est un axe."""
+    ouvert = [(0, 0), (200, 0), (200, 5), (0, 5)]
+    assert _aire(ouvert, fermee=False) > 2.0 * _aire(ouvert, fermee=True), (
+        "la meme suite de points donne la meme chose ouverte ou fermee")
+
+
+def test_un_vrai_ruban_reste_rempli():
+    """Le garde-fou de l'autre cote : on ne doit pas dilater ce qui est deja plein."""
+    assert _aire([(0, 0), (200, 0), (200, 5), (0, 5)]) == pytest.approx(1000.0, rel=0.05)
+
+
+@pytest.mark.parametrize("largeur,axe", [(0.4, True), (1.0, True), (3.0, False),
+                                         (5.0, False), (12.0, False), (40.0, True)])
+def test_les_deux_bouts_du_domaine_designent_un_axe(largeur, axe):
+    """Trop mince pour etre une voie, ou trop large pour en etre une."""
+    assert OT.est_un_axe(_ruban(300.0, largeur)) is bool(axe), (
+        f"largeur effective {largeur} m : classement inattendu")

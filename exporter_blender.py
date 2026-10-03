@@ -743,47 +743,94 @@ MOUTON_L, MOUTON_H, MOUTON_l = 1.10, 0.75, 0.40
 MOUTON_ECART, MOUTON_RETRAIT = 3.0, 4.0
 
 
-def _mouton(bloc, x, y, zs, cap):
-    """Une brebis : corps, tete baissee, quatre pattes. 14 quads."""
-    c, s = math.cos(cap), math.sin(cap)
+def _mouton(bloc, x, y, zs, cap, na=14, nl=9):
+    """Une brebis : corps bombe, encolure, tete baissee, quatre pattes fines.
+
+    ⚠️ « LES MOUTONS SONT DES CUBES » — le chef de projet, 03/10/2026, devant
+    la premiere version en prismes. Un corps a six faces se lit comme une
+    caisse des qu'il depasse dix pixels, et le but meme de la bete est d'etre
+    reconnue d'un coup d'oeil.
+
+    Le corps est donc une surface de revolution a section ELLIPTIQUE, plus
+    haute que large — une brebis en toison est bombee sur le dos — et dont le
+    rayon s'eteint en douceur aux deux bouts. Le profil `(1 - (2s-1)^2)^0,38`
+    donne des extremites emoussees et non pointues : une toison n'a pas de nez.
+    """
+    c, si = math.cos(cap), math.sin(cap)
 
     def P(u, v, w):
-        """u le long du corps, v en travers, w la hauteur."""
-        return [x + u * c - v * s, y + u * s + v * c, zs + w]
+        """u le long du corps (vers l'avant), v en travers, w la hauteur."""
+        return [x + u * c - v * si, y + u * si + v * c, zs + w]
 
-    hp = 0.34                                   # hauteur de patte
-    hc, lc = MOUTON_H - hp, MOUTON_L * 0.62     # corps
-    dl = MOUTON_l / 2.0
-    # corps : un prisme a six faces, legerement plus haut a l'avant
-    a = [P(-lc / 2, -dl, hp), P(lc / 2, -dl, hp), P(lc / 2, dl, hp), P(-lc / 2, dl, hp)]
-    b = [P(-lc / 2, -dl, hp + hc * 0.92), P(lc / 2, -dl, hp + hc),
-         P(lc / 2, dl, hp + hc), P(-lc / 2, dl, hp + hc * 0.92)]
-    for q in ((a[0], a[1], a[2], a[3]), (b[3], b[2], b[1], b[0]),
-              (a[0], a[3], b[3], b[0]), (a[1], b[1], b[2], a[2]),
-              (a[0], b[0], b[1], a[1]), (a[3], a[2], b[2], b[3])):
-        bloc["f"].append(_quad(bloc["v"], *[list(z) for z in q]))
-    # tete : un petit bloc avance et baisse, comme une bete qui broute
-    t = MOUTON_l * 0.34
-    h0, h1 = hp + hc * 0.25, hp + hc * 0.70
-    t0 = [P(lc / 2, -t, h0), P(lc / 2 + 0.26, -t, h0 - 0.10),
-          P(lc / 2 + 0.26, t, h0 - 0.10), P(lc / 2, t, h0)]
-    t1 = [P(lc / 2, -t, h1), P(lc / 2 + 0.26, -t, h1 - 0.10),
-          P(lc / 2 + 0.26, t, h1 - 0.10), P(lc / 2, t, h1)]
-    for q in ((t0[0], t0[1], t0[2], t0[3]), (t1[3], t1[2], t1[1], t1[0]),
-              (t0[1], t1[1], t1[2], t0[2]), (t0[0], t0[3], t1[3], t1[0])):
-        bloc["f"].append(_quad(bloc["v"], *[list(z) for z in q]))
-    # pattes : quatre batonnets carres
-    r = 0.045
-    for du, dv in ((lc * 0.34, dl * 0.62), (lc * 0.34, -dl * 0.62),
-                   (-lc * 0.34, dl * 0.62), (-lc * 0.34, -dl * 0.62)):
-        p0 = [P(du - r, dv - r, 0.0), P(du + r, dv - r, 0.0),
-              P(du + r, dv + r, 0.0), P(du - r, dv + r, 0.0)]
-        p1 = [P(du - r, dv - r, hp), P(du + r, dv - r, hp),
-              P(du + r, dv + r, hp), P(du - r, dv + r, hp)]
-        for k in range(4):
-            j = (k + 1) % 4
-            bloc["f"].append(_quad(bloc["v"], list(p0[k]), list(p0[j]),
-                                   list(p1[j]), list(p1[k])))
+    hp = 0.36                       # hauteur de patte
+    Lc = 0.74                       # longueur du tronc
+    a0, b0 = 0.20, 0.235            # demi-largeur et demi-hauteur du tronc
+    zc = hp + b0 * 0.96             # ligne de dos
+
+    def profil(t):
+        return max(0.08, (1.0 - (2.0 * t - 1.0) ** 2) ** 0.38)
+
+    # --- tronc : nl stations le long du corps, na secteurs autour
+    anneaux = []
+    for i in range(nl + 1):
+        t = i / nl
+        f = profil(t)
+        a, b = a0 * f * (1.0 + 0.10 * t), b0 * f * (1.0 + 0.06 * t)
+        u = (t - 0.5) * Lc
+        anneaux.append([P(u, a * math.cos(2 * math.pi * k / na),
+                          zc + b * math.sin(2 * math.pi * k / na))
+                        for k in range(na)])
+    for i in range(nl):
+        for k in range(na):
+            j2 = (k + 1) % na
+            bloc["f"].append(_quad(bloc["v"], list(anneaux[i][k]), list(anneaux[i][j2]),
+                                   list(anneaux[i + 1][j2]), list(anneaux[i + 1][k])))
+    # bouchons avant et arriere
+    for ann, sens in ((anneaux[0], -1), (anneaux[-1], +1)):
+        cen = P(((-0.5 if sens < 0 else 0.5) * Lc) * 1.03, 0.0, zc)
+        for k in range(na):
+            j2 = (k + 1) % na
+            a_, b_ = (ann[k], ann[j2]) if sens > 0 else (ann[j2], ann[k])
+            bloc["f"].append(_quad(bloc["v"], list(a_), list(b_), list(cen), list(cen)))
+
+    # --- encolure et tete : une petite ellipsoide avancee et BAISSEE
+    ta, tb, Lt = 0.085, 0.10, 0.26
+    uo, wo = Lc * 0.52 + 0.10, zc - 0.17        # la bete broute
+    nt_, nh = 8, 6
+    tete = []
+    for i in range(nh + 1):
+        t = i / nh
+        f = profil(t) ** 0.8
+        u = uo + (t - 0.5) * Lt
+        w = wo - 0.09 * t                        # museau vers le sol
+        tete.append([P(u, ta * f * math.cos(2 * math.pi * k / nt_),
+                       w + tb * f * math.sin(2 * math.pi * k / nt_))
+                     for k in range(nt_)])
+    for i in range(nh):
+        for k in range(nt_):
+            j2 = (k + 1) % nt_
+            bloc["f"].append(_quad(bloc["v"], list(tete[i][k]), list(tete[i][j2]),
+                                   list(tete[i + 1][j2]), list(tete[i + 1][k])))
+    # encolure : un fuseau du tronc a la tete
+    for k in range(nt_):
+        j2 = (k + 1) % nt_
+        bloc["f"].append(_quad(bloc["v"], list(anneaux[-1][k * na // nt_]),
+                               list(anneaux[-1][j2 * na // nt_]),
+                               list(tete[0][j2]), list(tete[0][k])))
+
+    # --- pattes : quatre batonnets a six pans, legerement effiles
+    for du, dv in ((Lc * 0.30, a0 * 0.60), (Lc * 0.30, -a0 * 0.60),
+                   (-Lc * 0.32, a0 * 0.62), (-Lc * 0.32, -a0 * 0.62)):
+        for k in range(6):
+            t0, t1 = 2 * math.pi * k / 6, 2 * math.pi * (k + 1) / 6
+            for r, w in ((0.028, 0.0), (0.040, hp)):
+                pass
+            b0_ = [P(du + 0.028 * math.cos(t0), dv + 0.028 * math.sin(t0), 0.0),
+                   P(du + 0.028 * math.cos(t1), dv + 0.028 * math.sin(t1), 0.0)]
+            b1_ = [P(du + 0.042 * math.cos(t1), dv + 0.042 * math.sin(t1), hp + 0.03),
+                   P(du + 0.042 * math.cos(t0), dv + 0.042 * math.sin(t0), hp + 0.03)]
+            bloc["f"].append(_quad(bloc["v"], list(b0_[0]), list(b0_[1]),
+                                   list(b1_[0]), list(b1_[1])))
 
 
 def geometrie_moutons(scn, sol_abs, E0, N0, dmax=400.0, nombre=14, graine=19):

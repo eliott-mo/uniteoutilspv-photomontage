@@ -319,6 +319,22 @@ def beton_peint(nom="beton", base=None, hauteur=3.0, pas_joint=1.20,
     return m
 
 
+#: Palette d'un concasse calcaire COMPACTE, telle qu'on la voit sur une piste
+#: lourde au soleil. Constat du chef de projet le 03/10/2026, valable pour
+#: toutes les centrales : la piste « faisait tres bitume » alors qu'une piste
+#: d'engins est claire, seche et poussiereuse. Un enrobe est a 45-70 de
+#: luminance, une plateforme en grave 0/31,5 compactee a 150-210.
+PALETTE_GRAVE = [(0.06, (126, 121, 110)), (0.34, (172, 166, 150)),
+                 (0.66, (205, 199, 181)), (0.95, (231, 226, 210))]
+
+#: Palette fine, melangee a la precedente : les petits elements entre les gros.
+PALETTE_GRAVE_FINE = [(0.10, (158, 152, 138)), (0.90, (216, 211, 195))]
+
+#: Poussiere de concassage dans les creux. Elle BLANCHIT la piste — c'est elle
+#: qu'on voit de loin, et c'est ce qui distingue une grave d'un enrobe.
+POUSSIERE_GRAVE = (198, 192, 177)
+
+
 def grave(nom="grave", taille=0.032):
     """Grave calcaire : cailloux individuels par Voronoi, a la bonne taille.
 
@@ -345,13 +361,12 @@ def grave(nom="grave", taille=0.032):
 
     # une couleur par caillou : la sortie Color du Voronoi est un tirage par
     # cellule, ramene ici a une luminance puis a une palette de calcaire.
-    cg = _rampe(nt, gros.outputs["Color"], [(0.06, (88, 84, 76)), (0.34, (140, 134, 120)),
-                                            (0.66, (176, 170, 153)), (0.95, (203, 198, 182))])
-    cf = _rampe(nt, fin.outputs["Color"], [(0.10, (120, 116, 104)), (0.90, (188, 183, 168))])
+    cg = _rampe(nt, gros.outputs["Color"], PALETTE_GRAVE)
+    cf = _rampe(nt, fin.outputs["Color"], PALETTE_GRAVE_FINE)
     c = _mix(nt, 0.28, cg, cf)
     # poussiere de concassage dans les creux
     creux = _rampe(nt, gros.outputs["Distance"], [(0.0, 1.0), (0.55, 0.0)])
-    c = _mix(nt, creux, c, (150, 145, 132))
+    c = _mix(nt, creux, c, POUSSIERE_GRAVE)
     nt.links.new(c, p.inputs["Base Color"])
     p.inputs["Roughness"].default_value = 0.93
     if "Specular IOR Level" in p.inputs:

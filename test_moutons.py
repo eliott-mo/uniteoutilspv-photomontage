@@ -38,9 +38,15 @@ def test_un_mouton_a_la_taille_d_un_mouton():
     b = EB.geometrie_moutons(_Scn(), _sol, 50.0, 50.0, dmax=400.0, nombre=1, graine=1)
     v = np.asarray(b["v"], float)
     assert len(v), "aucun mouton monte"
-    taille = v.max(0) - v.min(0)
-    assert 0.9 < max(taille[0], taille[1]) < 1.4, f"longueur {taille[:2]} m"
-    assert 0.6 < taille[2] < 0.95, f"hauteur {taille[2]:.2f} m"
+    # ⚠️ LA BETE EST TOURNEE AU HASARD : sa boite englobante en x/y sous-estime
+    # la longueur. On mesure le long de son axe principal.
+    p2 = v[:, :2] - v[:, :2].mean(0)
+    _, _, vt = np.linalg.svd(p2, full_matrices=False)
+    lon = float(np.ptp(p2 @ vt[0]))
+    lat = float(np.ptp(p2 @ vt[1]))
+    assert 0.9 < lon < 1.4, f"longueur {lon:.2f} m"
+    assert 0.30 < lat < 0.55, f"largeur {lat:.2f} m"
+    assert 0.6 < float(np.ptp(v[:, 2])) < 0.95, f"hauteur {np.ptp(v[:, 2]):.2f} m"
 
 
 def test_les_moutons_restent_dans_l_enceinte():
@@ -83,3 +89,103 @@ def test_sans_cloture_on_ne_monte_rien():
     from types import SimpleNamespace
     scn = SimpleNamespace(tables=_Scn().tables, lignes={})
     assert EB.geometrie_moutons(scn, _sol, 50.0, 50.0, dmax=400.0, nombre=5) is None
+
+
+# ------------------------------------------------- la forme, pas que les cotes
+def _un_mouton():
+    b = EB.geometrie_moutons(_Scn(), _sol, 50.0, 50.0, dmax=400.0, nombre=1, graine=2)
+    return np.asarray(b["v"], float), b["f"]
+
+
+def _axe(v):
+    """(origine, direction du corps, sommets projetes le long de cet axe)."""
+    p = v[:, :2] - v[:, :2].mean(0)
+    _, _, vt = np.linalg.svd(p, full_matrices=False)
+    return v[:, :2].mean(0), vt[0], p @ vt[0], p @ vt[1]
+
+
+def test_la_section_du_corps_est_ronde():
+    """⚠️ « LES MOUTONS SONT DES CUBES » — le chef de projet, 03/10/2026.
+
+    Un corps en prisme se lit comme une caisse des qu'il fait dix pixels. Le
+    test porte sur une TRANCHE au milieu du corps, pattes et tete exclues :
+    dans un cylindre a section ronde, la distance des sommets a l'axe est
+    presque constante. Un prisme rectangulaire donne deux distances dans un
+    rapport superieur a 1,3.
+    """
+    v, _ = _un_mouton()
+    _, _, t, lat = _axe(v)
+    z = v[:, 2]
+    # tranche centrale, au-dessus des pattes
+    k = (np.abs(t) < 0.12) & (z > z.min() + 0.40)
+    assert k.sum() >= 8, f"{k.sum()} sommets dans la tranche : corps trop grossier"
+    zc = (z[k].max() + z[k].min()) / 2.0
+    ang = np.degrees(np.arctan2(z[k] - zc, lat[k])) % 360
+    secteurs = len(np.unique(np.round(ang / 30)))
+    assert secteurs >= 10, (
+        f"{secteurs} secteurs de 30 deg occupes : la section est un polygone "
+        f"grossier, pas une ellipse")
+    # ⚠️ LA SECTION EST ELLIPTIQUE, PAS CIRCULAIRE : une brebis en toison est
+    # plus haute que large. Le rapport des rayons vaut donc l'elancement de
+    # l'ellipse, autour de 1,2 — ce qu'on refuse, c'est un rapport d'angle
+    # droit.
+    r = np.hypot(lat[k], z[k] - zc)
+    r = r[r > 1e-3]
+    assert r.max() / r.min() < 1.45, (
+        f"rapport de rayons {r.max()/r.min():.2f} : trop anguleux")
+
+
+def test_le_dos_est_bombe_et_non_plat():
+    """Le dos d'une brebis est une courbe, pas une arete horizontale.
+
+    ⚠️ NE PAS MESURER SUR « LES SOMMETS LES PLUS HAUTS » : en ne gardant que le
+    quart superieur on aplatit precisement le profil qu'on veut juger. On prend
+    donc le MAXIMUM de z par tranche le long du corps, qui est la ligne de dos.
+    """
+    v, _ = _un_mouton()
+    _, _, t, _ = _axe(v)
+    z = v[:, 2]
+    # la fenetre doit couvrir tout le tronc : sur +/-0,30 on ne voit que le
+    # haut du dome et le dos parait plat.
+    bornes = np.linspace(-0.40, 0.40, 9)
+    dos = []
+    for a, b in zip(bornes[:-1], bornes[1:]):
+        k = (t >= a) & (t < b)
+        if k.sum():
+            dos.append(z[k].max())
+    assert len(dos) >= 5, "corps trop court pour juger le dos"
+    milieu = max(dos[len(dos)//2 - 1:len(dos)//2 + 2])
+    bords = max(dos[0], dos[-1])
+    assert milieu > bords + 0.02, (
+        f"dos a {milieu:.3f} au milieu contre {bords:.3f} aux bouts : il est plat")
+
+
+def test_une_bete_a_assez_de_facettes_pour_ne_pas_facetter():
+    v, f = _un_mouton()
+    assert len(f) >= 120, f"{len(f)} faces : la silhouette restera anguleuse"
+
+
+def test_la_tete_est_plus_etroite_que_le_corps():
+    """Une tete aussi large que le corps donne une saucisse."""
+    v, _ = _un_mouton()
+    _, _, t, lat = _axe(v)
+    avant = t > np.percentile(t, 90)
+    corps = np.abs(t) < 0.25
+    lt = float(np.ptp(lat[avant]))
+    lc = float(np.ptp(lat[corps]))
+    assert lt < 0.70 * lc, f"avant {lt:.2f} m contre corps {lc:.2f} m : pas de tete"
+
+
+def test_les_pattes_sont_fines():
+    """Quatre batonnets, pas quatre piliers."""
+    v, _ = _un_mouton()
+    z = v[:, 2]
+    bas = v[z < z.min() + 0.08]
+    assert len(bas) >= 12, "moins de quatre pattes"
+    # chaque patte tient dans un carre de 12 cm
+    from scipy.cluster.hierarchy import fcluster, linkage
+    g = fcluster(linkage(bas[:, :2], "single"), 0.15, criterion="distance")
+    assert len(set(g)) == 4, f"{len(set(g))} groupes au sol au lieu de 4"
+    for k in set(g):
+        c = bas[g == k][:, :2]
+        assert np.ptp(c, axis=0).max() < 0.14, "patte trop epaisse"

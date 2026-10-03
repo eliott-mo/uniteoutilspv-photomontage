@@ -324,24 +324,93 @@ def beton_peint(nom="beton", base=None, hauteur=3.0, pas_joint=1.20,
 #: toutes les centrales : la piste « faisait tres bitume » alors qu'une piste
 #: d'engins est claire, seche et poussiereuse. Un enrobe est a 45-70 de
 #: luminance, une plateforme en grave 0/31,5 compactee a 150-210.
-PALETTE_GRAVE = [(0.06, (126, 121, 110)), (0.34, (172, 166, 150)),
-                 (0.66, (205, 199, 181)), (0.95, (231, 226, 210))]
+#:
+#: ⚠️⚠️ C'EST UN ALBEDO, PAS UNE APPARENCE. L'erreur a ete faite le 03/10/2026 :
+#: les photos de reference montrent une piste autour de sRGB 205, et la palette
+#: a ete reglee dessus. Or sRGB 205 vaut un albedo LINEAIRE de 0,61 — de la
+#: neige fraiche. Une photo expose la scene ; une surface qui y parait a 205 a
+#: un albedo de 0,3 a 0,4. Rendue a 0,61 sous un soleil correct, la piste est
+#: sortie a 160 de clarte contre 86 pour le sol de la photo : une piste
+#: d'aeroport. Une grave calcaire compactee est a 0,25-0,40, soit sRGB 150-170.
+#:
+#: ⚠️ C'EST LA COULEUR DE LA ROCHE, PAS CELLE DE LA PISTE. Sur les photos de
+#: reference fournies le 03/10/2026 — deux vues aeriennes de centrales et une
+#: vue au sol — la piste est un ruban PALE ET CHAUD, beige sableux, nettement
+#: plus clair que ces cailloux-ci. Ce qu'on voit n'est pas la roche : ce sont
+#: les FINES qui l'enrobent. D'ou `VOILE_FINES` ci-dessous.
+#: ⚠️ LA RAMPE EST VOLONTAIREMENT PLATE EN SON MILIEU. Une palette etalee donne
+#: a CHAQUE cellule une teinte differente : c'est une mosaique reguliere,
+#: c'est-a-dire du SABLE. « Le grain est presque trop fin et regulier, on dirait
+#: du sable plus que de la grave » — le chef de projet, 03/10/2026. Une grave
+#: reelle est une matrice claire presque uniforme, ou se detachent de RARES
+#: cailloux sombres et quelques eclats francs. Les positions comptent donc
+#: autant que les couleurs : 14 % de sombres, 46 % de matrice, le reste entre.
+PALETTE_GRAVE = [(0.00, (108, 101, 89)), (0.14, (150, 142, 126)),
+                 (0.34, (178, 170, 152)), (0.80, (184, 176, 158)),
+                 (1.00, (214, 206, 186))]
 
 #: Palette fine, melangee a la precedente : les petits elements entre les gros.
-PALETTE_GRAVE_FINE = [(0.10, (158, 152, 138)), (0.90, (216, 211, 195))]
+PALETTE_GRAVE_FINE = [(0.10, (146, 139, 123)), (0.90, (196, 189, 170))]
 
 #: Poussiere de concassage dans les creux. Elle BLANCHIT la piste — c'est elle
 #: qu'on voit de loin, et c'est ce qui distingue une grave d'un enrobe.
-POUSSIERE_GRAVE = (198, 192, 177)
+POUSSIERE_GRAVE = (190, 182, 162)
+
+#: Zones tassees et un peu humides, plus sombres que la moyenne. ⚠️ SANS ELLES
+#: LA PISTE EST UN APLAT : une variation qui ne fait qu'eclaircir laisse une
+#: dalle uniforme, ce qu'a montre la v6 en plein premier plan.
+GRAVE_TASSEE = (150, 142, 126)
+
+#: Plaques de fines seches, la ou les engins ont laisse de la poudre. C'est le
+#: ton le plus clair de la piste, celui des passages de roues sur les vues
+#: aeriennes de reference.
+POUSSIERE_CLAIRE = (198, 190, 170)
+
+#: Part des cailloux recouverte par les fines. ⚠️ C'EST LE REGLAGE QUI DECIDE
+#: SI LA PISTE SCINTILLE. A 0 on rend la roche nue — un beton desactive ; a
+#: 0,6 on rend une piste compactee, dont le contraste local est faible et qui
+#: se lit d'un bloc.
+VOILE_FINES = 0.50
+
+#: Les deux echelles qui se voient reellement, en metres : le passage d'engins
+#: et le fond de plateforme. ⚠️ PAS LE GRANULAT — voir `grave`.
+ECHELLE_PASSAGE, ECHELLE_FOND = 2.6, 11.0
+
+#: Taille des plages ou un calibre domine l'autre, en metres. ⚠️ C'EST CE QUI
+#: DISTINGUE UNE GRAVE D'UN SABLE : des cailloux de tailles variees, groupes
+#: par plages, et non une mosaique de cellules toutes egales.
+ECHELLE_CALIBRE = 0.55
 
 
-def grave(nom="grave", taille=0.032):
-    """Grave calcaire : cailloux individuels par Voronoi, a la bonne taille.
+def grave(nom="grave", taille=0.050):
+    """Piste en grave compactee : claire, chaude, et LISSE a distance.
+
+    ⚠️ LE GRAIN EST SOUS LE PIXEL, ET C'EST LUI QUI FAISAIT « BETON DESACTIVE ».
+    Mesure du 03/10/2026 sur Saint-Aubin, photo 2 : la piste court de 3 a 290 m,
+    sa distance MEDIANE est 121 m, et a cette distance un caillou de 32 mm
+    couvre 0,27 px — 0,11 px au dernier decile. Le Voronoi ne rendait donc
+    jamais des cailloux : il rendait un bruit sous-pixel a fort contraste
+    (ecart-type local 18,6), et c'est ce scintillement qui retenait l'oeil. Le
+    chef de projet l'a vu comme une piste qui « occupe une part importante de
+    l'image » et demandait a la rendre « moins imposante ».
+
+    LES PHOTOS DE REFERENCE du 03/10/2026 tranchent : sur une piste de centrale,
+    vue d'avion comme depuis le sol, ON NE VOIT AUCUN CAILLOU. On voit un ruban
+    pale, chaud, presque uniforme, et des variations a l'echelle du METRE —
+    passages d'engins, plaques de fines. C'est cette echelle-la qu'il faut
+    rendre. Et ces pistes-la sont tres claires sans etre imposantes : ce n'est
+    donc PAS la clarte qui accroche l'oeil, c'est le contraste local.
+
+    On garde le grain, qui sert les vues rapprochees, mais :
+      - les fines le recouvrent a `VOILE_FINES`, ce qui ecrase le contraste
+        local comme le fait la poussiere de compactage ;
+      - deux bruits, a `ECHELLE_PASSAGE` et `ECHELLE_FOND`, portent la
+        variation reellement visible a 100 m ;
+      - le relief tombe de 0,85 a 0,22 : une piste compactee est plate, et un
+        bump sous-pixel n'ajoute que du bruit.
 
     ATTENTION a la source : le gris uni des PC5 (162,162,162) est une
-    convention de dessin, pas une couleur photographique. La palette ci-dessous
-    est celle d'un concasse calcaire courant ; elle sera a recaler le jour ou
-    une photo de plateforme reelle sera disponible.
+    convention de dessin, pas une couleur photographique.
 
     `taille` est le diametre moyen d'un caillou, en metres : 32 mm correspond
     a un 20/40 de plateforme.
@@ -352,9 +421,18 @@ def grave(nom="grave", taille=0.032):
     p = nt.nodes["Principled BSDF"]
     tc = _n(nt, "ShaderNodeTexCoord")
 
+    # ⚠️ UN SEUL VORONOI DONNE DU SABLE, PAS DE LA GRAVE. Constat du chef de
+    # projet le 03/10/2026 : « le grain est presque trop fin et regulier, on
+    # dirait du sable plus que de la grave ». Des cellules toutes de meme
+    # taille, tirees avec la meme loi partout, c'est la definition d'un sable.
+    # Une grave 20/40, ce sont des cailloux DE TAILLES VARIEES poses dans des
+    # fines. On monte donc DEUX calibres et on alterne par zones.
     gros = _n(nt, "ShaderNodeTexVoronoi", voronoi_dimensions="3D", feature="F1",
               Scale=1.0 / taille, Randomness=1.0)
     nt.links.new(tc.outputs["Object"], gros.inputs["Vector"])
+    enorme = _n(nt, "ShaderNodeTexVoronoi", voronoi_dimensions="3D", feature="F1",
+                Scale=1.0 / (taille * 2.2), Randomness=1.0)
+    nt.links.new(tc.outputs["Object"], enorme.inputs["Vector"])
     fin = _n(nt, "ShaderNodeTexVoronoi", voronoi_dimensions="3D", feature="F1",
              Scale=3.1 / taille, Randomness=1.0)
     nt.links.new(tc.outputs["Object"], fin.inputs["Vector"])
@@ -362,11 +440,52 @@ def grave(nom="grave", taille=0.032):
     # une couleur par caillou : la sortie Color du Voronoi est un tirage par
     # cellule, ramene ici a une luminance puis a une palette de calcaire.
     cg = _rampe(nt, gros.outputs["Color"], PALETTE_GRAVE)
+    ce = _rampe(nt, enorme.outputs["Color"], PALETTE_GRAVE)
     cf = _rampe(nt, fin.outputs["Color"], PALETTE_GRAVE_FINE)
-    c = _mix(nt, 0.28, cg, cf)
+    # zones de calibre : par endroits le gros caillou domine, ailleurs le moyen.
+    # C'est ce melange-la qui fait la difference entre une grave et un sable.
+    calibre = _n(nt, "ShaderNodeTexNoise", Scale=1.0 / ECHELLE_CALIBRE,
+                 Detail=2.0, Roughness=0.5)
+    nt.links.new(tc.outputs["Object"], calibre.inputs["Vector"])
+    c = _mix(nt, _rampe(nt, calibre.outputs["Fac"], [(0.40, 0.0), (0.60, 0.75)]),
+             cg, ce)
+    # ⚠️ L'OCTAVE FINE NE PORTE PLUS DE COULEUR, seulement du relief : a 10 mm
+    # elle etait sous le pixel partout et ne faisait qu'ajouter du grain de
+    # sable. Elle reste branchee sur le bump, plus bas.
+    c = _mix(nt, 0.10, c, cf)
     # poussiere de concassage dans les creux
     creux = _rampe(nt, gros.outputs["Distance"], [(0.0, 1.0), (0.55, 0.0)])
     c = _mix(nt, creux, c, POUSSIERE_GRAVE)
+
+    # --- LES DEUX ECHELLES QUI SE VOIENT : le metre, pas le centimetre.
+    # Passage d'engins : la ou les roues sont passees, les fines remontent et
+    # noient le granulat ; ailleurs la roche affleure un peu plus.
+    passage = _n(nt, "ShaderNodeTexNoise", Scale=1.0 / ECHELLE_PASSAGE,
+                 Detail=4.0, Roughness=0.55)
+    nt.links.new(tc.outputs["Object"], passage.inputs["Vector"])
+    # ⚠️ UNE RAMPE ETALEE SUR 0..1 NE MODULE RIEN. La sortie `Fac` d'un bruit
+    # Blender n'occupe pas [0,1] : elle se concentre autour de 0,5, avec un
+    # ecart-type de l'ordre du dixieme. Une rampe posee de 0,15 a 0,85 n'en
+    # capte que les queues. Mesure du 03/10/2026 : la variation a l'echelle du
+    # metre restait a 2,3 — exactement sa valeur AVANT qu'on ajoute les bruits.
+    # Les rampes sont donc serrees autour de 0,5.
+    voile = _rampe(nt, passage.outputs["Fac"],
+                   [(0.38, VOILE_FINES - 0.16), (0.62, VOILE_FINES + 0.16)])
+    c = _mix(nt, voile, c, POUSSIERE_GRAVE)
+
+    # Fond de plateforme : de larges plaques plus seches et plus pales. C'est
+    # ce qui empeche la piste de se lire comme un aplat, sans la faire tacher.
+    fond = _n(nt, "ShaderNodeTexNoise", Scale=1.0 / ECHELLE_FOND,
+              Detail=2.0, Roughness=0.5)
+    nt.links.new(tc.outputs["Object"], fond.inputs["Vector"])
+    # ⚠️ IL FAUT ASSOMBRIR AUTANT QU'ECLAIRCIR. Une variation a sens unique
+    # redonne un aplat : la v6 rendait une dalle pale uniforme sur tout le
+    # premier plan, alors meme que le bruit etait en place.
+    tasse = _rampe(nt, fond.outputs["Fac"], [(0.38, 0.55), (0.52, 0.0)])
+    c = _mix(nt, tasse, c, GRAVE_TASSEE)
+    plaques = _rampe(nt, fond.outputs["Fac"], [(0.50, 0.0), (0.64, 0.70)])
+    c = _mix(nt, plaques, c, POUSSIERE_CLAIRE)
+
     nt.links.new(c, p.inputs["Base Color"])
     p.inputs["Roughness"].default_value = 0.93
     if "Specular IOR Level" in p.inputs:
@@ -376,7 +495,11 @@ def grave(nom="grave", taille=0.032):
     h.inputs[1].default_value = 0.35
     nt.links.new(fin.outputs["Distance"], h.inputs[0])
     nt.links.new(gros.outputs["Distance"], h.inputs[2])
-    bump = _n(nt, "ShaderNodeBump", Strength=0.85, Distance=taille * 0.55)
+    # ⚠️ RELIEF MODERE. A 0,85 le grain scintillait a cent metres ; a 0,22 le
+    # PREMIER PLAN devenait du beton lisse — a trois metres un caillou fait
+    # 11 px et son ombre doit se voir. 0,45 tient les deux bouts : le relief
+    # ne porte pas de couleur, donc il ne rallume pas le scintillement.
+    bump = _n(nt, "ShaderNodeBump", Strength=0.45, Distance=taille * 0.55)
     nt.links.new(h.outputs["Value"], bump.inputs["Height"])
     nt.links.new(bump.outputs["Normal"], p.inputs["Normal"])
     return m

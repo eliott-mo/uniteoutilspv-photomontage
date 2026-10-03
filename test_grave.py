@@ -19,11 +19,23 @@ def _lum(c):
     return float(np.mean(c))
 
 
-def test_la_palette_de_grave_est_claire():
-    pal = [c for _, c in MP.PALETTE_GRAVE]
-    moy = np.mean([_lum(c) for c in pal])
-    assert moy > 165.0, (
-        f"luminance moyenne {moy:.0f} : c'est un enrobe, pas de la grave")
+def test_la_palette_de_grave_est_un_albedo_de_calcaire():
+    """⚠️⚠️ CE TEST A ENCODE UNE CONFUSION, ET ELLE A COUTE UN RENDU.
+
+    Il exigeait une moyenne « superieure a 165 » en citant une plateforme vue
+    « a 150-210 au soleil ». Mais 150-210 est une APPARENCE dans une photo, et
+    la palette est un ALBEDO : une photo expose la scene, si bien qu'une
+    surface qui y parait a 205 a un albedo de 0,3 a 0,4, pas de 0,61.
+
+    Regle sur l'apparence, l'albedo est monte a 0,61 et la piste est sortie a
+    160 de clarte contre 86 pour le sol de la photo — une piste d'aeroport. Le
+    test porte donc desormais sur l'ALBEDO LINEAIRE, seule grandeur que la
+    palette fixe ; l'apparence se juge sur le rendu, pas ici.
+    """
+    alb = np.mean([(np.mean(c) / 255.0) ** 2.2 for _, c in MP.PALETTE_GRAVE])
+    assert 0.22 < alb < 0.45, (
+        f"albedo moyen {alb:.3f} : hors du domaine d'un concasse calcaire "
+        f"(0,25 a 0,40 ; un enrobe est a 0,07, la neige a 0,8)")
 
 
 def test_le_caillou_le_plus_sombre_n_est_pas_du_bitume():
@@ -41,3 +53,49 @@ def test_la_poussiere_est_plus_claire_que_le_caillou_moyen():
     """La poussiere de concassage blanchit les creux ; c'est ce qui se voit."""
     moy = np.mean([_lum(c) for _, c in MP.PALETTE_GRAVE])
     assert _lum(MP.POUSSIERE_GRAVE) > moy * 0.95
+
+
+# ------------------------------------------------- l'echelle, et non la couleur
+def test_la_grave_est_chaude_et_non_grise():
+    """⚠️ LES PHOTOS DE REFERENCE DU 03/10/2026 SONT FORMELLES.
+
+    Deux vues aeriennes de centrales et une vue au sol, fournies par le chef de
+    projet : la piste y est un ruban BEIGE SABLEUX, franchement chaud. Un gris
+    neutre se lit comme du beton, et c'est ce que rendait la chaine — la piste
+    sortait a [122,129,124], c'est-a-dire plus BLEUE que rouge.
+    """
+    for nom, c in (("poussiere", MP.POUSSIERE_GRAVE),
+                   ("poussiere claire", MP.POUSSIERE_CLAIRE)):
+        assert c[0] - c[2] >= 20, f"{nom} : R-B = {c[0]-c[2]}, c'est du gris"
+    for _, c in MP.PALETTE_GRAVE:
+        assert c[0] > c[2], f"caillou {c} plus bleu que rouge"
+
+
+def test_les_fines_recouvrent_largement_les_cailloux():
+    """⚠️ C'EST LE REGLAGE QUI DECIDE SI LA PISTE SCINTILLE.
+
+    Le grain de 32 mm fait 0,27 px a la distance mediane de la piste sur
+    Saint-Aubin : il n'arrive jamais comme un caillou, seulement comme du bruit
+    sous-pixel a fort contraste. Les fines doivent donc le noyer largement,
+    faute de quoi on rend un beton desactive.
+    """
+    assert 0.45 <= MP.VOILE_FINES <= 0.80, (
+        f"voile de fines {MP.VOILE_FINES} : hors du domaine d'une piste compactee")
+
+
+def test_les_echelles_rendues_sont_celles_qui_se_voient():
+    """A cent metres, le granulat est sous le pixel ; le metre, non.
+
+    A f_px 1022 et 121 m, un metre couvre 8,4 px et dix metres 84 px. Les deux
+    bruits doivent se tenir dans cette plage-la, sinon on rend une variation
+    qu'on ne verra pas (trop fine) ou des taches (trop large).
+    """
+    assert 1.0 <= MP.ECHELLE_PASSAGE <= 5.0, MP.ECHELLE_PASSAGE
+    assert 6.0 <= MP.ECHELLE_FOND <= 25.0, MP.ECHELLE_FOND
+    assert MP.ECHELLE_FOND > 2 * MP.ECHELLE_PASSAGE, (
+        "les deux bruits sont a la meme echelle : le second n'apporte rien")
+
+
+def test_la_plaque_de_fines_est_le_ton_le_plus_clair():
+    assert _lum(MP.POUSSIERE_CLAIRE) > _lum(MP.POUSSIERE_GRAVE) > max(
+        _lum(c) for _, c in MP.PALETTE_GRAVE) * 0.85

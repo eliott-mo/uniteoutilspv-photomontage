@@ -209,6 +209,25 @@ rendrait un module bleu nuit en aplat beige. Et le matériau de module par défa
 `blender_rendu` est un calage **sous ciel couvert** : sous un soleil franc il faut le
 module physique (base 16/20/33, rugosité 0,10, spéculaire 0,5).
 
+**`shapely.ops.triangulate` est une Delaunay sur les *sommets*, pas sur le polygone.** Elle
+ne reçoit qu'un nuage de points : elle triangule son enveloppe convexe et ignore complètement
+les arêtes. Sur un ruban de cinq mètres de large, des triangles enjambent donc la voie d'un
+bord à l'autre, et les écarter parce que leur centre tombe dehors laisse des **manques** —
+568 des 9 059 m² de piste de Saint-Aubin, soit 6 %, n'étaient pas maillés du tout. Le défaut
+a été signalé deux fois comme « une piste discontinue » avant d'être trouvé, parce qu'il
+ressemble à un z-fighting. `shapely.constrained_delaunay_triangles` (GEOS 3.11, Shapely 2.1)
+pave exactement, trous compris — et les trous doivent le rester : l'intérieur d'une piste qui
+fait le tour du site est le site, et le boucher rendrait 22 500 m² de dur pour 1 500 au plan.
+
+**Le bord d'une piste est une convention de dessin ; la cote d'une aire SDIS ne l'est pas.**
+Un buffer donne une droite parfaite, et c'est elle qui fait lire la grave comme une dalle
+posée sur la photo. On fait donc onduler le bord de ±45 cm — mais **seulement pour les
+pistes**. Une aire d'aspiration fait 8 × 4 m parce que le SDIS l'exige : la déformer rendrait
+non conforme, sur le montage même qui sert à instruire, un ouvrage qui l'est. La distinction
+se fait par la catégorie, jamais par la géométrie — un critère « nombre de sommets » ne
+sépare rien, puisqu'un buffer à `join_style=2` sort une piste de 430 m de périmètre avec
+**sept** sommets.
+
 **Un soleil blanc est un soleil au zénith.** Blender crée la lampe SUN en blanc pur, et la
 chaîne ne lui donnait aucune couleur. À 13,4° de hauteur — Saint-Aubin, photo 2, 8 h 40 —
 la masse d'air vaut 4,2 et le faisceau direct est franchement chaud : sans teinte, le

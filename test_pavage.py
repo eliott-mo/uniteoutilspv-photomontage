@@ -94,3 +94,91 @@ def test_une_piste_reelle_est_pavee_sans_manque():
     couvert = unary_union(OT.trianguler_surface(u))
     assert u.difference(couvert).area < 1e-6 * u.area
     assert couvert.difference(u).area < 1e-6 * u.area
+
+
+# ------------------------------------------------- le bord, qui n'est pas droit
+def test_le_bord_ondule_vraiment():
+    """⚠️ LE BORD AU CORDEAU EST CE QUI RESTAIT DE « DALLE POSEE ».
+
+    Une fois l'echelle du grain, l'albedo et le pavage corriges, la piste de
+    Saint-Aubin lisait encore comme du beton coule : son bord gauche etait une
+    droite parfaite sur toute la diagonale de l'image. On mesure la distance des
+    sommets du bord ondule a la frontiere d'origine : sur un buffer elle est
+    nulle partout.
+    """
+    u = _ruban_coude()
+    q = OT.bord_irregulier(u, graine=3)
+    pts = np.asarray(q.exterior.coords)
+    d = np.array([u.exterior.distance(__import__("shapely").geometry.Point(p))
+                  for p in pts])
+    assert d.max() > 0.5 * OT.BORD_AMPLITUDE, (
+        f"ecart maximal {d.max():.3f} m : le bord est reste droit")
+    assert d.max() < 2.0 * OT.BORD_AMPLITUDE, (
+        f"ecart maximal {d.max():.3f} m : l'ondulation part en vrille")
+    assert np.mean(d > 0.1) > 0.5, "l'ondulation ne touche qu'une poignee de sommets"
+
+
+def test_l_ondulation_ne_change_pas_la_surface():
+    """Elle deplace le bord, elle ne cree ni ne detruit de la grave."""
+    for forme in (_ruban_coude(), _boucle_avec_trou()):
+        q = OT.bord_irregulier(forme, graine=5)
+        assert q.area == pytest.approx(forme.area, rel=0.12), (
+            f"{q.area:.0f} m2 au lieu de {forme.area:.0f} : l'aire a derive")
+
+
+def test_une_piste_ondulee_reste_d_un_seul_tenant():
+    """⚠️ UN BORD QUI ONDULE PEUT SE CROISER SUR UN RUBAN ETROIT.
+
+    Une piste tronconnee serait pire que le defaut qu'on corrige : on garde
+    alors le bord droit. Le resultat doit rester valide et connexe.
+    """
+    for largeur in (1.6, 2.5, 5.0):
+        u = LineString([(0, 0), (150, 0), (150, 60)]).buffer(
+            largeur, cap_style=2, join_style=2)
+        q = OT.bord_irregulier(u, graine=11)
+        assert q.is_valid, f"largeur {largeur} : geometrie invalide"
+        assert len(list(getattr(q, "geoms", [q]))) == 1, (
+            f"largeur {largeur} m : la piste a ete coupee en morceaux")
+
+
+def test_le_bord_ondule_reste_pavable():
+    """Les deux corrections doivent tenir ensemble."""
+    q = OT.bord_irregulier(_boucle_avec_trou(), graine=2)
+    couvert = unary_union(OT.trianguler_surface(q))
+    assert q.difference(couvert).area < 1e-6 * q.area
+    assert couvert.difference(q).area < 1e-6 * q.area
+
+
+class _ScnMixte:
+    """Un plan qui porte a la fois une piste et une aire reglementaire."""
+
+    def __init__(self):
+        self.tables = []
+        self.lignes = {
+            "piste": [{"pts": [(0, 0), (200, 0), (200, 120)], "fermee": False,
+                       "couche": "piste_lourde_a_creer"}],
+            "sdis": [{"pts": [(300, 0), (308, 0), (308, 4), (300, 4)],
+                      "fermee": True, "couche": "aire_aspiration"}],
+        }
+
+
+def test_une_cote_reglementaire_n_est_pas_ondulee():
+    """⚠️ UNE AIRE D'ASPIRATION FAIT 8 x 4 m PARCE QUE LE SDIS L'EXIGE.
+
+    Le bord d'une piste est une convention de dessin, et le faire serpenter le
+    rapproche du reel. La cote d'une aire reglementaire, non : elle est
+    verifiee a l'instruction, et quarante centimetres d'ondulation en feraient
+    une surface non conforme sur le montage meme qui sert a l'instruire.
+
+    Les deux cas se separent au nombre de sommets : une piste dilatee depuis
+    son axe en a des centaines, un rectangle d'ouvrage en a quatre.
+    """
+    polys = OT._polygones_durs(_ScnMixte(), 100.0, 60.0, 500.0)
+    aire = [p for p in polys if p.area < 100]
+    piste = [p for p in polys if p.area >= 100]
+    assert len(aire) == 1 and len(piste) == 1, f"{[round(p.area) for p in polys]}"
+    assert aire[0].area == pytest.approx(32.0, rel=1e-9), (
+        f"l'aire d'aspiration fait {aire[0].area:.2f} m2 au lieu de 32 : "
+        f"une cote verifiee a l'instruction a ete deformee")
+    assert len(aire[0].exterior.coords) == 5, "l'aire a ete reechantillonnee"
+    assert len(piste[0].exterior.coords) > 100, "la piste n'a pas ondule"

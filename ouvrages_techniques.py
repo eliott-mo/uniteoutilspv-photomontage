@@ -628,9 +628,103 @@ def _polygones_durs(scn, E0, N0, dmax):
                                          cap_style=2, join_style=2)
             else:
                 p = Polygon(a).buffer(0)
+            if cat in CATEGORIES_A_BORD_IRREGULIER:
+                p = bord_irregulier(p, graine=len(out))
             if p.is_valid and p.area > 0.5:
                 out.append(p)
     return out
+
+
+#: Amplitude et pas de l'ondulation du bord d'une surface dure, en metres.
+#: ⚠️ AUCUNE PISTE N'A UN BORD AU CORDEAU. Sur les photos de reference du
+#: 03/10/2026, le bord serpente de trente a cinquante centimetres et l'herbe
+#: mord dessus. Un buffer de shapely donne une droite parfaite, et c'est elle
+#: qui fait lire la grave comme une DALLE POSEE sur la photo.
+BORD_AMPLITUDE, BORD_PAS = 0.45, 2.2
+
+#: ⚠️ SEULE LA PISTE ONDULE. Une aire d'aspiration fait 8 x 4 m parce que le
+#: SDIS l'exige, une plateforme de poste a la surface portee au plan : ces
+#: cotes-la sont verifiees a l'instruction, et les deformer de quarante
+#: centimetres rendrait non conforme, sur le montage meme qui sert a instruire,
+#: un ouvrage qui l'est. Le bord d'une piste, lui, est une convention de
+#: dessin. La distinction se fait donc par la CATEGORIE, pas par la geometrie.
+CATEGORIES_A_BORD_IRREGULIER = ("piste", "voirie")
+
+
+def _onduler(coords, amplitude, pas, graine):
+    """Deplace le bord d'un anneau le long de sa normale sortante.
+
+    ⚠️ IL FAUT D'ABORD REECHANTILLONNER. Un buffer de shapely ne pose AUCUN
+    sommet le long d'un alignement : une piste de 430 m de perimetre, dilatee
+    depuis un axe droit avec `join_style=2`, sort avec SEPT sommets. Les
+    deplacer donnerait un polygone de travers, pas un bord qui serpente. On
+    repose donc les sommets a intervalle regulier avant de les bouger.
+
+    ⚠️ ET L'ONDULATION SE CALE SUR L'ABSCISSE CURVILIGNE, pour avoir un pas en
+    METRES : indexee sur les sommets, elle serrerait ses bosses dans les
+    virages, ou le buffer en pose beaucoup plus qu'ailleurs. Elle est
+    periodique sur l'anneau, donc le bord se referme sans raccord visible.
+    """
+    a = np.asarray(coords, float)[:-1]          # l'anneau est ferme : on ote le doublon
+    if len(a) < 3:
+        return None
+    ferme = np.vstack([a, a[:1]])
+    d0 = np.r_[0.0, np.cumsum(np.hypot(*np.diff(ferme, axis=0).T))]
+    L = float(d0[-1])
+    if L < 4.0 * pas:
+        return None                              # trop petit pour porter une onde
+    m = max(int(round(4.0 * L / pas)), 16)
+    s = np.linspace(0.0, L, m, endpoint=False)
+    p = np.c_[np.interp(s, d0, ferme[:, 0]), np.interp(s, d0, ferme[:, 1])]
+
+    rng = np.random.default_rng(graine)
+    k = max(int(round(L / pas)), 3)
+    f = np.zeros(m)
+    for h, poids in ((k, 1.0), (2 * k, 0.45), (5 * k, 0.22)):
+        f += poids * np.sin(2 * np.pi * h * s / L + rng.uniform(0, 2 * np.pi))
+    f *= amplitude / 1.67                        # somme des poids
+    # normale sortante : perpendiculaire a la tangente, anneau en sens direct
+    t = np.roll(p, -1, axis=0) - np.roll(p, 1, axis=0)
+    t /= np.maximum(np.hypot(t[:, 0], t[:, 1]), 1e-9)[:, None]
+    return p + np.c_[t[:, 1], -t[:, 0]] * f[:, None]
+
+
+def bord_irregulier(poly, amplitude=BORD_AMPLITUDE, pas=BORD_PAS, graine=0):
+    """Fait onduler le bord d'une surface dure, comme l'herbe la ronge.
+
+    ⚠️ LE BORD AU CORDEAU EST CE QUI RESTAIT DE « DALLE ». Apres avoir corrige
+    l'echelle du grain, l'albedo et le pavage, la piste de Saint-Aubin lisait
+    encore comme du beton coule : son bord gauche etait une droite parfaite sur
+    toute la diagonale de l'image. Une piste d'engins est bordee d'herbe qui
+    avance et de grave qui s'epand ; le trait du plan est une convention de
+    dessin, pas une limite physique.
+
+    L'ondulation est PERIODIQUE SUR L'ANNEAU et calee sur l'abscisse curviligne
+    : elle se referme sans raccord, et son pas vaut des metres quel que soit le
+    nombre de sommets que le buffer a poses.
+    """
+    from shapely.geometry import Polygon
+
+    out = []
+    for i, geo in enumerate(getattr(poly, "geoms", [poly])):
+        ext = _onduler(geo.exterior.coords, amplitude, pas, graine + 7 * i)
+        if ext is None:
+            out.append(geo)
+            continue
+        trous = []
+        for j, r in enumerate(geo.interiors):
+            o = _onduler(r.coords, amplitude, pas, graine + 7 * i + 101 * (j + 1))
+            trous.append(o if o is not None else np.asarray(r.coords)[:-1])
+        q = Polygon(ext, trous).buffer(0)
+        # ⚠️ UN BORD QUI ONDULE PEUT SE CROISER sur un ruban etroit. `buffer(0)`
+        # repare, mais si la figure a ete coupee en deux ou amputee, on garde
+        # l'originale : mieux vaut un bord droit qu'une piste tronconnee.
+        if q.is_empty or not q.is_valid or abs(q.area - geo.area) > 0.25 * geo.area:
+            out.append(geo)
+        else:
+            out.append(q)
+    from shapely.ops import unary_union
+    return unary_union(out)
 
 
 def trianguler_surface(u):

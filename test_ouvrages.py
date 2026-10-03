@@ -208,7 +208,20 @@ def test_la_grave_est_l_union_du_plan_et_rien_de_plus():
     attendu = unary_union([Polygon(OT.anneau(p1)), Polygon(OT.anneau(p2))]).area
     # 10 x 6 chacun, decales de 4 m : 2 m de recouvrement sur 10 m de long.
     assert attendu == pytest.approx(100.0)       # 60 + 60 - 20
-    assert _aire_bloc(bloc) == pytest.approx(attendu, rel=1e-6)
+    # ⚠️ LE BORD D'UNE PISTE ONDULE DEPUIS LE 03/10/2026, et c'est voulu : un
+    # bord au cordeau fait lire la grave comme une dalle posee sur la photo.
+    # L'aire n'est donc plus exacte au millionieme. Elle reste tres proche —
+    # l'ondulation est de moyenne nulle, mesure +0,08 % ici — et la tolerance
+    # mord largement sur ce que ce test protege : les tabliers fabriques
+    # ajoutaient 356 m2 sur 684, soit +52 %.
+    assert _aire_bloc(bloc) == pytest.approx(attendu, rel=0.01)
+    # et la vraie garantie : RIEN n'est pose hors du plan, a l'ondulation pres.
+    rendu = unary_union(OT.trianguler_surface(
+        unary_union(OT._polygones_durs(scn, E0, N0, 400.0))))
+    hors = rendu.difference(unary_union(
+        [Polygon(OT.anneau(p1)), Polygon(OT.anneau(p2))]).buffer(
+            OT.BORD_AMPLITUDE * 1.5)).area
+    assert hors < 1e-6 * attendu, f"{hors:.2f} m2 de grave hors du plan"
 
 
 def test_la_bache_ne_pose_aucune_grave():

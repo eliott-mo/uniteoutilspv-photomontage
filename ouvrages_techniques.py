@@ -633,6 +633,32 @@ def _polygones_durs(scn, E0, N0, dmax):
     return out
 
 
+def trianguler_surface(u):
+    """Triangles qui PAVENT la surface : bords et trous respectes.
+
+    ⚠️⚠️ `shapely.ops.triangulate` EST UNE DELAUNAY SUR LES SOMMETS, PAS SUR LE
+    POLYGONE. Elle ne connait que le nuage de points : elle triangule son
+    enveloppe convexe et ignore completement les aretes. Sur un ruban de cinq
+    metres de large, des triangles enjambent donc la voie, et les ecarter parce
+    que leur centre tombe dehors laisse des MANQUES.
+
+    Mesure du 03/10/2026 sur Saint-Aubin : 568 des 9 059 m2 de piste — six pour
+    cent — n'etaient pas mailles du tout. Le chef de projet voyait « la piste
+    discontinue le long de la cloture », et il avait raison : il manquait
+    vraiment des morceaux de surface.
+
+    GEOS 3.11, via Shapely 2.1, sait faire une Delaunay CONTRAINTE, qui pave le
+    polygone exactement. On retombe sur l'ancien procede si la version est trop
+    ancienne — avec ses trous, mais c'est mieux que rien.
+    """
+    import shapely
+    if hasattr(shapely, "constrained_delaunay_triangles"):
+        tris = shapely.constrained_delaunay_triangles(u)
+        return [t for t in getattr(tris, "geoms", [tris]) if not t.is_empty]
+    from shapely.ops import triangulate as _trianguler
+    return [t for t in _trianguler(u) if u.contains(t.centroid)]
+
+
 def surfaces(scn, sol_abs, E0, N0, dmax=400.0, verbose=True):
     """Les surfaces dures du plan, UNIES puis maillees. Rend un bloc, ou None.
 
@@ -642,7 +668,6 @@ def surfaces(scn, sol_abs, E0, N0, dmax=400.0, verbose=True):
     un plan. Maillees separement, elles donnent deux nappes coplanaires a la
     meme altitude, qui clignotent l'une sur l'autre au rendu.
     """
-    from shapely.ops import triangulate as _trianguler
     from shapely.ops import unary_union
 
     parts = _polygones_durs(scn, E0, N0, dmax)
@@ -650,11 +675,7 @@ def surfaces(scn, sol_abs, E0, N0, dmax=400.0, verbose=True):
         return None
     u = unary_union(parts)
     bloc = {"v": [], "f": []}
-    for tri in _trianguler(u):
-        # `triangulate` travaille sur l'enveloppe convexe : les triangles qui
-        # sortent de l'union sont ecartes, sinon la grave deborde.
-        if not u.contains(tri.centroid):
-            continue
+    for tri in trianguler_surface(u):
         n0 = len(bloc["v"])
         for x, y in list(tri.exterior.coords)[:3]:
             bloc["v"].append([float(x), float(y),

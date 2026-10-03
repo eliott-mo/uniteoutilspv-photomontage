@@ -170,9 +170,15 @@ def _toison(v, n, graine=12):
     # principale — ce qui se voit comme des meches.
     octaves = ((TOISON_PERIODE * 1.70, 1.00), (TOISON_PERIODE * 1.08, 0.60),
                (TOISON_PERIODE * 0.69, 0.35))
-    # budget de pente : la somme des A.2.pi/L de toutes les ondes doit valoir
-    # PENTE_TOISON. On calcule donc le facteur commun AVANT de sommer.
-    pentes = sum(2 * amp * 2.0 * math.pi / per for per, amp in octaves)
+    # ⚠️ LE BUDGET SE PREND EN VALEUR QUADRATIQUE, PAS EN SOMME. Sommer les
+    # pentes revient a supposer que toutes les ondes atteignent leur maximum au
+    # meme point et dans la meme direction — ce qui n'arrive jamais avec des
+    # directions tirees au hasard. Pose ainsi, le budget etait divise par le
+    # nombre d'ondes : l'onde principale tombait a 3,8 mm, soit un quart de
+    # pixel sur une bete a dix metres, et la toison sortait lisse comme du
+    # plastique. En quadratique, elle vaut 12 mm et la laine se voit.
+    pentes = math.sqrt(sum(2 * (amp * 2.0 * math.pi / per) ** 2
+                           for per, amp in octaves) / 2.0)
     k = PENTE_TOISON / pentes
     rng = np.random.default_rng(graine)
     f = np.zeros(len(v))

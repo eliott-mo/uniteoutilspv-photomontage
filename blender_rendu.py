@@ -283,10 +283,12 @@ def materiaux(reglages=None):
                                      r["module_rugosite"], r["module_specular"],
                                      tuple(r["module_dos"])),
         "acier": _mat("acier", (104, 106, 104), r["acier_rugosite"], 0.70),
-        # acacia ecorce : miel grisant, pas brun sombre
-        # Sous un ciel bleute diffus, un bois chaud se desature fortement au rendu :
-        # il faut une base plus saturee que la couleur voulue pour la retrouver.
-        "bois": _mat("bois", (226, 176, 104), 0.80, 0.0),
+        # ⚠️ LA SURSATURATION A ETE RETIREE. La base etait poussee dans le chaud
+        # « parce que sous un ciel bleute diffus un bois chaud se desature
+        # fortement au rendu » : vrai du monde d'alors, une voute uniforme sans
+        # soleil. Depuis que le soleil existe et porte 58 % de la lumiere, elle
+        # ne compense plus rien — elle ECRETE. Voir `materiaux_proc.bois_poteau`.
+        "bois": MP.bois_poteau("bois", usure=r.get("usure_bois", 1.0)),
         "grillage": _grillage(r.get("maille", 0.20), r.get("fil", 0.006)),
         "cadre": _mat("cadre", (176, 178, 180), 0.34, 0.90),
         # Le poste n'est PAS du beton clair : les PC5 des 19 dossiers HOCH le

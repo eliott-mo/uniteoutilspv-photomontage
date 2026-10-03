@@ -393,6 +393,75 @@ ECHELLE_PASSAGE, ECHELLE_FOND = 2.6, 11.0
 ECHELLE_CALIBRE = 0.55
 
 
+#: Bois d'un poteau de cloture, pin autoclave qui grise. ⚠️ PAS DE
+#: SURSATURATION : la base precedente (226,176,104) avait ete poussee dans le
+#: chaud « parce que sous un ciel bleute diffus un bois chaud se desature
+#: fortement au rendu ». C'etait vrai du monde d'alors — une voute uniforme,
+#: sans soleil. Depuis que le soleil existe et porte 58 % de la lumiere, la
+#: compensation ne compense plus rien : elle sature. Mesure du 03/10/2026, sur
+#: le decile ensoleille des poteaux, RGB [255, 208, 118] — LE CANAL ROUGE EST
+#: ECRETE. D'ou les poteaux « tres jaunes » signales par le chef de projet.
+BOIS_POTEAU = (172, 152, 124)
+
+#: Veine : le bois n'est pas un aplat, il est fibre dans le sens de la bille.
+BOIS_VEINE = (136, 117, 92)
+
+#: Ton des poteaux les plus grises du lot. Un parc n'est pas pose en un jour,
+#: et deux poteaux voisins n'ont jamais tout a fait la meme teinte.
+BOIS_GRIS = (150, 142, 130)
+
+
+def bois_poteau(nom="bois", base=None, veine=None, usure=1.0):
+    """Poteau de cloture : fibre dans le sens de la hauteur, et pas un aplat.
+
+    ⚠️ LA FIBRE EST ANISOTROPE, ET C'EST TOUT L'INTERET. Un bruit isotrope
+    donne des taches ; un poteau montre des VEINES PARALLELES a son axe. On
+    etire donc la coordonnee avant de la bruiter — fort en x et y, faible en z
+    — ce qui allonge le bruit dans la hauteur du poteau.
+
+    ⚠️ ET LA VARIATION D'UN POTEAU A L'AUTRE SE PREND EN COORDONNEES OBJET. Les
+    poteaux d'une cloture forment UN SEUL maillage : un bruit tres large y
+    varie d'un bout du parc a l'autre, donc d'un poteau au suivant, sans qu'on
+    ait besoin de les distinguer un a un.
+    """
+    base = base or BOIS_POTEAU
+    veine = veine or BOIS_VEINE
+    m = bpy.data.materials.new(nom)
+    m.use_nodes = True
+    nt = m.node_tree
+    p = nt.nodes["Principled BSDF"]
+    tc = _n(nt, "ShaderNodeTexCoord")
+
+    etire = _n(nt, "ShaderNodeMapping")
+    etire.inputs["Scale"].default_value = (16.0, 16.0, 0.9)
+    nt.links.new(tc.outputs["Object"], etire.inputs["Vector"])
+    fibre = _n(nt, "ShaderNodeTexNoise", Scale=5.0, Detail=5.0, Roughness=0.62)
+    nt.links.new(etire.outputs["Vector"], fibre.inputs["Vector"])
+    c = _mix(nt, _rampe(nt, fibre.outputs["Fac"],
+                        [(0.36, 0.0), (0.64, 0.85 * usure)]), base, veine)
+
+    # une seconde fibre, plus fine : les petites rayures de sciage
+    fin = _n(nt, "ShaderNodeTexNoise", Scale=19.0, Detail=3.0, Roughness=0.5)
+    nt.links.new(etire.outputs["Vector"], fin.inputs["Vector"])
+    c = _mix(nt, _rampe(nt, fin.outputs["Fac"], [(0.40, 0.0), (0.60, 0.22 * usure)]),
+             c, veine)
+
+    # d'un poteau a l'autre : certains ont grise plus que d'autres
+    lot = _n(nt, "ShaderNodeTexNoise", Scale=0.09, Detail=1.0, Roughness=0.5)
+    nt.links.new(tc.outputs["Object"], lot.inputs["Vector"])
+    c = _mix(nt, _rampe(nt, lot.outputs["Fac"], [(0.38, 0.0), (0.66, 0.55)]),
+             c, BOIS_GRIS)
+
+    nt.links.new(c, p.inputs["Base Color"])
+    p.inputs["Roughness"].default_value = 0.84
+    if "Specular IOR Level" in p.inputs:
+        p.inputs["Specular IOR Level"].default_value = 0.20
+    bump = _n(nt, "ShaderNodeBump", Strength=0.22, Distance=0.004)
+    nt.links.new(fin.outputs["Fac"], bump.inputs["Height"])
+    nt.links.new(bump.outputs["Normal"], p.inputs["Normal"])
+    return m
+
+
 def grave(nom="grave", taille=0.042):
     """Piste en grave compactee : claire, chaude, et LISSE a distance.
 

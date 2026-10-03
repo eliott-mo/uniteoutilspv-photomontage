@@ -782,6 +782,23 @@ BORD_AMPLITUDE, BORD_PAS = 0.0, 9.0
 #: bord, et c'est la photo — qui porte la vraie herbe — qui reprend la main.
 FONDU_BORD = 0.45
 
+#: Largeur APPARENTE minimale du fondu, en pixels. ⚠️ QUARANTE-CINQ CENTIMETRES
+#: NE FONT RIEN A DEUX CENTS METRES : a f_px 1022 cela vaut DEUX pixels, et la
+#: piste se termine sur un trait franc. « La piste semble s'arreter a un moment
+#: […] il faut le faire beaucoup plus progressif » — le chef de projet,
+#: 03/10/2026. La piste de Saint-Aubin finit reellement vers 200 m — c'est la
+#: fin du projet, le trace est juste — mais ses cinquante derniers metres
+#: n'occupent que DIX-HUIT PIXELS de hauteur d'image, par compression de la
+#: perspective. Le fondu doit donc s'elargir avec la distance pour garder une
+#: douceur constante a l'oeil : pres de l'objectif il vaut 45 cm, a 200 m il en
+#: vaut cinq metres.
+FONDU_PIXELS = 26.0
+
+#: Part de la demi-largeur de voie que le fondu peut occuper. ⚠️ AU-DELA, LA
+#: PISTE LOINTAINE DISPARAIT AU LIEU DE S'ADOUCIR : a 200 m, une frange reglee
+#: sur 26 px vaut cinq metres de chaque cote d'une voie qui en fait cinq.
+PART_FONDUE = 0.75
+
 #: ⚠️ SEULE LA PISTE ONDULE. Une aire d'aspiration fait 8 x 4 m parce que le
 #: SDIS l'exige, une plateforme de poste a la surface portee au plan : ces
 #: cotes-la sont verifiees a l'instruction, et les deformer de quarante
@@ -947,7 +964,7 @@ def trianguler_surface(u):
     return [t for t in _trianguler(u) if u.contains(t.centroid)]
 
 
-def _distance_au_bord(u, sommets):
+def _distance_au_bord(u, sommets, oeil=None, f_px=None):
     """Distance de chaque sommet au bord de la surface, bornee a `FONDU_BORD`.
 
     ⚠️ LA CONVENTION EST INVERSEE A DESSEIN : on rend 1 SUR LE BORD et 0 des
@@ -960,6 +977,12 @@ def _distance_au_bord(u, sommets):
     ⚠️ LE BORD COMPREND LES TROUS. L'interieur d'une boucle de piste est le
     site : la grave doit s'y estomper exactement comme sur sa rive exterieure.
     `boundary` d'un polygone shapely rend bien tous ses anneaux.
+
+    ⚠️ ET LA LARGEUR DU FONDU SUIT LA DISTANCE. Une frange de 45 cm vaut deux
+    pixels a deux cents metres : la piste s'y termine sur un trait franc. On
+    garde donc une douceur APPARENTE constante — `FONDU_PIXELS` — ce qui, loin
+    de l'objectif, revient a etaler le fondu sur plusieurs metres. Sans oeil ni
+    focale, on retombe sur la largeur physique seule.
     """
     import shapely
 
@@ -967,10 +990,24 @@ def _distance_au_bord(u, sommets):
         return []
     xy = np.asarray(sommets, float)[:, :2]
     d = shapely.distance(shapely.points(xy), u.boundary)
-    return (1.0 - np.clip(d / FONDU_BORD, 0.0, 1.0)).round(4).tolist()
+    large = np.full(len(xy), FONDU_BORD)
+    if oeil is not None and f_px:
+        dist = np.hypot(xy[:, 0] - oeil[0], xy[:, 1] - oeil[1])
+        # ⚠️ ET LE FONDU NE PEUT PAS DEPASSER LA PLACE DISPONIBLE. Une frange
+        # de cinq metres sur une voie de cinq metres rend la piste lointaine
+        # ENTIEREMENT translucide : elle disparait au lieu de s'adoucir. Le
+        # plafond est la demi-largeur de la voie, moins une marge pour que son
+        # axe reste franchement opaque.
+        # ⚠️ `aire/perimetre` EST LA DEMI-LARGEUR, et `2.aire/perimetre` la
+        # largeur : les confondre double le plafond et la piste lointaine ne
+        # redevient jamais opaque en son axe.
+        demi = max(u.area / u.boundary.length, FONDU_BORD)
+        large = np.minimum(np.maximum(large, FONDU_PIXELS * dist / float(f_px)),
+                           PART_FONDUE * demi)
+    return (1.0 - np.clip(d / large, 0.0, 1.0)).round(4).tolist()
 
 
-def surfaces(scn, sol_abs, E0, N0, dmax=400.0, verbose=True):
+def surfaces(scn, sol_abs, E0, N0, dmax=400.0, verbose=True, f_px=None):
     """Les surfaces dures du plan, UNIES puis maillees. Rend un bloc, ou None.
 
     L'UNION N'EST PAS UNE COQUETTERIE. Sur Saint-Cyr, les sept polygones durs a
@@ -991,7 +1028,10 @@ def surfaces(scn, sol_abs, E0, N0, dmax=400.0, verbose=True):
     # grave. On decoupe donc la surface en un COEUR et une BANDE DE RIVE large
     # de `FONDU_BORD` ; la bande, elle, a deux anneaux — l'exterieur a zero,
     # l'interieur a un — et c'est entre eux que le fondu se joue.
-    coeur = u.buffer(-FONDU_BORD)
+    # ⚠️ LA BANDE DE RIVE DOIT COUVRIR TOUT LE FONDU, qui s'elargit avec la
+    # distance : erodee de 45 cm alors que le fondu en vaut deux a cent metres,
+    # elle ne porterait le degrade que sur sa premiere moitie.
+    coeur = u.buffer(-max(FONDU_BORD, PART_FONDUE * u.area / u.boundary.length))
     morceaux = [g for g in (coeur, u.difference(coeur))
                 if not g.is_empty and g.area > 1e-9]
     bloc = {"v": [], "f": []}
@@ -1001,7 +1041,7 @@ def surfaces(scn, sol_abs, E0, N0, dmax=400.0, verbose=True):
             bloc["v"].append([float(x), float(y),
                               sol_abs(x, y) + EPAISSEUR_SURFACE])
         bloc["f"].append([n0, n0 + 1, n0 + 2])
-    bloc["fondu"] = _distance_au_bord(u, bloc["v"])
+    bloc["fondu"] = _distance_au_bord(u, bloc["v"], (E0, N0), f_px)
     if verbose:
         brut = sum(p.area for p in parts)
         print(f"  surfaces dures : {len(parts)} polygones du plan, "
@@ -1010,7 +1050,8 @@ def surfaces(scn, sol_abs, E0, N0, dmax=400.0, verbose=True):
     return bloc if bloc["f"] else None
 
 
-def ouvrages(scn, sol_abs, E0, N0, parametres=None, dmax=400.0, verbose=True):
+def ouvrages(scn, sol_abs, E0, N0, parametres=None, dmax=400.0, verbose=True,
+             f_px=None):
     """Monte les ouvrages techniques du plan.
 
     Rend `(blocs, ouvertures, registre)` : les blocs par materiau, la liste
@@ -1028,7 +1069,9 @@ def ouvrages(scn, sol_abs, E0, N0, parametres=None, dmax=400.0, verbose=True):
     registre = []
 
     surelevation = float((parametres or {}).get("surelevation_ouvrages_m") or 0.0)
-    dur = surfaces(scn, sol_abs, E0, N0, dmax=dmax, verbose=verbose)
+    # ⚠️ LA FOCALE SERT AU FONDU DE BORD, pas a la geometrie : elle regle la
+    # largeur APPARENTE de la frange. Voir `_distance_au_bord`.
+    dur = surfaces(scn, sol_abs, E0, N0, dmax=dmax, verbose=verbose, f_px=f_px)
     if dur:
         blocs["grave"] = dur
 

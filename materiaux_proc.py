@@ -345,16 +345,23 @@ def beton_peint(nom="beton", base=None, hauteur=3.0, pas_joint=1.20,
 #: reelle est une matrice claire presque uniforme, ou se detachent de RARES
 #: cailloux sombres et quelques eclats francs. Les positions comptent donc
 #: autant que les couleurs : 14 % de sombres, 46 % de matrice, le reste entre.
-PALETTE_GRAVE = [(0.00, (116, 100, 80)), (0.14, (152, 133, 106)),
-                 (0.34, (180, 159, 127)), (0.80, (188, 167, 135)),
-                 (1.00, (216, 195, 160))]
+#: ⚠️ LA RAMPE N'EST PLUS PLATE EN SON MILIEU. Elle l'avait ete pour eviter la
+#: mosaique reguliere d'un sable ; le resultat a ete pire — tout le relief
+#: venait du bump et la couleur ne faisait rien, si bien que le premier plan
+#: rendait du STUC : « le rendu au premier plan fait toujours plus sable mouille
+#: que GNT » (03/10/2026). Ce qui distingue une GNT d'un sable n'est pas
+#: l'absence de contraste, c'est que les CAILLOUX SE DISTINGUENT UN A UN, par
+#: la taille et par la teinte. On rend donc un vrai etalement.
+PALETTE_GRAVE = [(0.00, (110, 98, 82)), (0.22, (146, 128, 104)),
+                 (0.45, (178, 158, 128)), (0.70, (198, 180, 150)),
+                 (1.00, (224, 208, 180))]
 
 #: Palette fine, melangee a la precedente : les petits elements entre les gros.
 PALETTE_GRAVE_FINE = [(0.10, (140, 122, 98)), (0.90, (198, 178, 146))]
 
 #: Poussiere de concassage dans les creux. Elle BLANCHIT la piste — c'est elle
 #: qu'on voit de loin, et c'est ce qui distingue une grave d'un enrobe.
-POUSSIERE_GRAVE = (196, 176, 144)
+POUSSIERE_GRAVE = (200, 180, 148)
 
 #: Zones tassees et un peu humides, plus sombres que la moyenne. ⚠️ SANS ELLES
 #: LA PISTE EST UN APLAT : une variation qui ne fait qu'eclaircir laisse une
@@ -364,7 +371,7 @@ GRAVE_TASSEE = (152, 134, 108)
 #: Plaques de fines seches, la ou les engins ont laisse de la poudre. C'est le
 #: ton le plus clair de la piste, celui des passages de roues sur les vues
 #: aeriennes de reference.
-POUSSIERE_CLAIRE = (210, 191, 160)
+POUSSIERE_CLAIRE = (216, 197, 166)
 
 #: Part des cailloux recouverte par les fines. ⚠️ C'EST LE REGLAGE QUI DECIDE
 #: SI LA PISTE SCINTILLE. A 0 on rend la roche nue — un beton desactive ; a
@@ -374,7 +381,7 @@ POUSSIERE_CLAIRE = (210, 191, 160)
 #: cherche vraiment a representer une piste en GNT ». A 0,50 les fines noyaient
 #: le granulat et la surface se lisait comme un sable. Une GNT 0/31,5 montre ses
 #: cailloux — c'est tout ce qui la distingue d'un sable de carriere.
-VOILE_FINES = 0.34
+VOILE_FINES = 0.26
 
 #: Les deux echelles qui se voient reellement, en metres : le passage d'engins
 #: et le fond de plateforme. ⚠️ PAS LE GRANULAT — voir `grave`.
@@ -457,8 +464,19 @@ def grave(nom="grave", taille=0.042):
     # elle etait sous le pixel partout et ne faisait qu'ajouter du grain de
     # sable. Elle reste branchee sur le bump, plus bas.
     c = _mix(nt, 0.10, c, cf)
-    # poussiere de concassage dans les creux
-    creux = _rampe(nt, gros.outputs["Distance"], [(0.0, 1.0), (0.55, 0.0)])
+    # ⚠️⚠️ LA POUSSIERE VA ENTRE LES CAILLOUX, PAS A LEUR CENTRE. `Distance`
+    # d'un Voronoi F1 vaut ZERO AU GERME, c'est-a-dire au MILIEU de la cellule,
+    # et croit vers sa frontiere. Une rampe qui donne 1 a Distance nulle peint
+    # donc le centre de chaque pierre en couleur de poussiere — et efface
+    # precisement la teinte propre a chaque pierre. C'est ce qui rendait la
+    # surface uniforme malgre une palette etalee de 107 niveaux, et lui donnait
+    # l'aspect de sable mouille.
+    #
+    # Le bon indicateur est `DISTANCE_TO_EDGE`, qui vaut zero SUR la frontiere.
+    arete = _n(nt, "ShaderNodeTexVoronoi", voronoi_dimensions="3D",
+               feature="DISTANCE_TO_EDGE", Scale=1.0 / taille, Randomness=1.0)
+    nt.links.new(tc.outputs["Object"], arete.inputs["Vector"])
+    creux = _rampe(nt, arete.outputs["Distance"], [(0.0, 1.0), (0.22, 0.0)])
     c = _mix(nt, creux, c, POUSSIERE_GRAVE)
 
     # --- LES DEUX ECHELLES QUI SE VOIENT : le metre, pas le centimetre.
@@ -495,16 +513,36 @@ def grave(nom="grave", taille=0.042):
     if "Specular IOR Level" in p.inputs:
         p.inputs["Specular IOR Level"].default_value = 0.22
 
-    h = _n(nt, "ShaderNodeMath", operation="MULTIPLY_ADD")
-    h.inputs[1].default_value = 0.35
-    nt.links.new(fin.outputs["Distance"], h.inputs[0])
-    nt.links.new(gros.outputs["Distance"], h.inputs[2])
+    # ⚠️ LE RELIEF SE PREND SUR LES ARETES DE CELLULE, PAS SUR LA DISTANCE AU
+    # GERME. `F1` croit depuis le centre de chaque cellule : il donne des DOMES
+    # arrondis, tous de meme taille, et une surface de stuc ou de sable mouille.
+    # `DISTANCE_TO_EDGE` croit depuis la FRONTIERE : il donne des plateaux a
+    # bords francs separes par des rainures — c'est la forme d'un concasse.
+    plateau = _rampe(nt, arete.outputs["Distance"], [(0.0, 0.0), (0.30, 1.0)])
+    # et chaque caillou est pose a sa propre hauteur, sinon ils affleurent tous
+    niveau = _n(nt, "ShaderNodeMixRGB")
+    niveau.inputs["Fac"].default_value = 0.34
+    nt.links.new(plateau, niveau.inputs["Color1"])
+    nt.links.new(gros.outputs["Color"], niveau.inputs["Color2"])
+    # une micro-rugosite par-dessus, qui empeche les plateaux d'etre lisses
+    h = _n(nt, "ShaderNodeMixRGB", blend_type="ADD")
+    h.inputs["Fac"].default_value = 0.16
+    nt.links.new(niveau.outputs["Color"], h.inputs["Color1"])
+    nt.links.new(fin.outputs["Distance"], h.inputs["Color2"])
+
     # ⚠️ RELIEF MODERE. A 0,85 le grain scintillait a cent metres ; a 0,22 le
     # PREMIER PLAN devenait du beton lisse — a trois metres un caillou fait
     # 11 px et son ombre doit se voir. 0,45 tient les deux bouts : le relief
     # ne porte pas de couleur, donc il ne rallume pas le scintillement.
-    bump = _n(nt, "ShaderNodeBump", Strength=0.58, Distance=taille * 0.55)
-    nt.links.new(h.outputs["Value"], bump.inputs["Height"])
+    # ⚠️ LE RELIEF EST LE SEUL LEVIER QUI RESTE, et il ne coute rien au loin :
+    # un bump ne porte pas de couleur, donc sous le pixel il s'annule au lieu
+    # de scintiller — contrairement a un contraste de teinte. Mesure du
+    # 03/10/2026 : a voile de fines NUL, le contraste rendu ne bouge pas (19,8
+    # contre 19,3), donc ce n'etait pas la poussiere qui aplatissait la
+    # surface ; l'ecart avec une macro de GNT tient a l'echelle et au soleil
+    # rasant, qui ne creuse pas d'ombre entre deux pierres a huit metres.
+    bump = _n(nt, "ShaderNodeBump", Strength=0.90, Distance=taille * 0.80)
+    nt.links.new(h.outputs["Color"], bump.inputs["Height"])
     nt.links.new(bump.outputs["Normal"], p.inputs["Normal"])
 
     # ⚠️ UNE PISTE NE S'ARRETE PAS SUR UN TRAIT. Demande du chef de projet le

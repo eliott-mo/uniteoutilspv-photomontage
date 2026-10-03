@@ -601,6 +601,87 @@ def est_un_axe(pts, seuil=LARGEUR_PISTE_MAX):
     return bool(l > seuil or l < LARGEUR_PISTE_MINI)
 
 
+def _peut_etre_une_rive(a, scn):
+    """Dit si ce trace ferme pourrait etre le bord d'une piste en anneau.
+
+    Il faut qu'un AUTRE trace de piste lui soit imbrique a une distance de
+    l'ordre d'une voie. Sinon c'est un axe isole, et il se dilate.
+    """
+    from shapely.geometry import Polygon
+
+    moi = Polygon(a).buffer(0)
+    if not moi.is_valid or moi.area <= 0:
+        return False
+    for o in scn.lignes.get("piste", []):
+        b = anneau(o["pts"])
+        if len(b) < 3 or np.array_equal(np.asarray(a), np.asarray(b)):
+            continue
+        autre = Polygon(b).buffer(0)
+        if not autre.is_valid or autre.area <= 0:
+            continue
+        gros, petit = (moi, autre) if moi.area > autre.area else (autre, moi)
+        if not gros.contains(petit):
+            continue
+        per = gros.exterior.length + petit.exterior.length
+        larg = 2.0 * gros.difference(petit).area / per if per else 0.0
+        if LARGEUR_PISTE_MINI <= larg <= LARGEUR_PISTE_MAX:
+            return True
+    return False
+
+
+def apparier_rives(polys):
+    """Reunit les traces qui sont les DEUX RIVES d'une meme piste.
+
+    ⚠️⚠️ UNE PISTE EN ANNEAU EST SOUVENT DESSINEE PAR SES DEUX BORDS, chacun
+    comme une polyligne fermee qui fait le tour du site. Pris separement, chaque
+    bord « enclot » tout le parc : le critere `est_un_axe` les reconnait tous
+    les deux comme des axes, les dilate chacun a cinq metres, et la piste sort
+    DEUX FOIS TROP LARGE la ou ils sont voisins — et de travers la ou ils
+    divergent.
+
+    Mesure du 03/10/2026 sur Saint-Aubin, en coupe perpendiculaire a l'axe de
+    visee : 11,1 m de grave traversee a 10, 40 et 80 m, puis 8,3 m a 150 m,
+    pour une piste que le contrat declare a 5 m. Le chef de projet a vu « une
+    irregularite dans la largeur de la piste au loin », et l'ecart etait reel.
+
+        #1 aire 24 627 m2, perimetre 615 m
+        #2 aire 21 635 m2, perimetre 583 m   #1 CONTIENT #2
+        anneau entre les deux : 2 992 m2, largeur moyenne 5,00 m
+
+    Cinq metres tout rond, et `projet.json` declare `largeur_m: 5.0`. Il n'y a
+    donc pas deux pistes mais une, et sa surface est l'ENTRE-DEUX.
+
+    Le critere est double : l'un contient l'autre, ET l'anneau a la largeur
+    d'une voie. Sans la seconde condition, une piste qui ferait le tour d'une
+    plateforme avalerait celle-ci.
+    """
+    from shapely.ops import unary_union
+
+    restants = sorted(range(len(polys)), key=lambda i: -polys[i].area)
+    pris, out = set(), []
+    for i in restants:
+        if i in pris:
+            continue
+        for j in restants:
+            if j == i or j in pris or polys[j].area >= polys[i].area:
+                continue
+            if not polys[i].contains(polys[j]):
+                continue
+            ann = polys[i].difference(polys[j])
+            if ann.is_empty:
+                continue
+            per = polys[i].exterior.length + polys[j].exterior.length
+            larg = 2.0 * ann.area / per if per else 0.0
+            if LARGEUR_PISTE_MINI <= larg <= LARGEUR_PISTE_MAX:
+                out.append(ann)
+                pris.update((i, j))
+                break
+        else:
+            out.append(polys[i])
+            pris.add(i)
+    return out
+
+
 def _polygones_durs(scn, E0, N0, dmax):
     """Polygones des surfaces dures A CREER, dans la portee."""
     from shapely.geometry import Polygon
@@ -638,7 +719,14 @@ def _polygones_durs(scn, E0, N0, dmax):
             # ⚠️ UNE POLYLIGNE OUVERTE NE PEUT PAS ETRE UN RUBAN : un ruban
             # delimite une surface, donc il se referme. Ouverte, c'est un axe,
             # quelle que soit sa forme — y compris parfaitement droite.
-            if cat == "piste" and (not o.get("fermee", True) or est_un_axe(a)):
+            ferme = bool(o.get("fermee", True))
+            if cat == "piste" and ferme and est_un_axe(a) and _peut_etre_une_rive(a, scn):
+                # ⚠️ ON NE DILATE PAS ENCORE : ce trace a peut-etre un jumeau,
+                # auquel cas les deux sont les rives d'une meme piste et c'est
+                # l'ENTRE-DEUX qu'il faut rendre. `apparier_rives` tranche plus
+                # bas, une fois tous les traces connus.
+                p = Polygon(a).buffer(0)
+            elif cat == "piste" and (not ferme or est_un_axe(a)):
                 # ⚠️ CE TRACE EST UN AXE, PAS UN RUBAN : le remplir donnerait
                 # l'aire du contour, donc le site entier. On le dilate a la
                 # largeur d'une voie. Voir `est_un_axe`.
@@ -650,6 +738,9 @@ def _polygones_durs(scn, E0, N0, dmax):
             if not (p.is_valid and p.area > 0.5):
                 continue
             (souples if cat in CATEGORIES_A_BORD_IRREGULIER else out).append(p)
+    # ⚠️ AVANT TOUTE UNION : deux traces imbriquees sont les DEUX RIVES d'une
+    # meme piste, et sa surface est l'entre-deux. Voir `apparier_rives`.
+    souples = apparier_rives(souples)
     if souples:
         # ⚠️⚠️ ON UNIT D'ABORD, ON ONDULE ENSUITE. Onduler chaque piste
         # separement puis les unir fait diverger leurs bords la ou elles se
@@ -673,7 +764,14 @@ def _polygones_durs(scn, E0, N0, dmax):
 #: les 4 cm d'epaisseur de la surface soulignent d'une ombre a 13 deg de
 #: soleil. Un bord de piste reel serpente sur des dizaines de metres : a 0,35 m
 #: sur 9 m la pente tombe a 0,24, et l'oeil lit une ondulation.
-BORD_AMPLITUDE, BORD_PAS = 0.35, 9.0
+#: ⚠️ L'ONDULATION DU BORD EST DESACTIVEE. Elle a ete demandee puis retiree le
+#: 03/10/2026 : « pas necessaire de faire des dents de scie, juste le fondu le
+#: long de tout le lineaire sera plus realiste ». Le FONDU (`FONDU_BORD`) suffit
+#: a defaire la « dalle posee » ; faire en plus serpenter le trace ajoute une
+#: irregularite que le plan ne porte pas, et que l'oeil lit comme un defaut.
+#: La fonction reste, reglee et testee, pour le jour ou un trace trop
+#: geometrique le demanderait : passer `BORD_AMPLITUDE` a 0,35.
+BORD_AMPLITUDE, BORD_PAS = 0.0, 9.0
 
 #: Largeur du fondu au bord d'une surface dure, en metres. ⚠️ UNE PISTE NE
 #: S'ARRETE PAS SUR UN TRAIT. Demande du chef de projet le 03/10/2026 : « est-ce
@@ -707,6 +805,8 @@ def _onduler(coords, amplitude, pas, graine):
     virages, ou le buffer en pose beaucoup plus qu'ailleurs. Elle est
     periodique sur l'anneau, donc le bord se referme sans raccord visible.
     """
+    if amplitude <= 0.0:
+        return None          # rien a onduler : la geometrie est rendue INTACTE
     a = np.asarray(coords, float)[:-1]          # l'anneau est ferme : on ote le doublon
     if len(a) < 3:
         return None
@@ -715,8 +815,25 @@ def _onduler(coords, amplitude, pas, graine):
     L = float(d0[-1])
     if L < 4.0 * pas:
         return None                              # trop petit pour porter une onde
+    # ⚠️ GARDER LES SOMMETS D'ORIGINE. Un reechantillonnage par pure
+    # interpolation lineaire ne retombe presque jamais sur un sommet : les
+    # ANGLES SONT COUPES par une corde. Mesure du 03/10/2026, a amplitude nulle
+    # — donc sans rien onduler du tout — un ruban coude perdait 1,87 m2 sur
+    # 1 050, uniquement par rognage de ses sept angles.
     m = max(int(round(4.0 * L / pas)), 16)
-    s = np.linspace(0.0, L, m, endpoint=False)
+    s = np.union1d(np.linspace(0.0, L, m, endpoint=False), d0[:-1])
+    # ⚠️ ET ECARTER LES SEULES ABSCISSES CONFONDUES. L'union fait tomber un
+    # echantillon regulier a quelques micrometres d'un sommet d'origine : le
+    # segment entre les deux est degenere, sa direction est du bruit, et
+    # l'angle mesure entre segments part a 168 degres — une dent de scie
+    # fabriquee par le reechantillonnage lui-meme.
+    #
+    # ⚠️ LE SEUIL EST UNE TOLERANCE NUMERIQUE, PAS UN ESPACEMENT. Cale sur le
+    # pas d'ondulation (1,1 m), il a ramene 366 echantillons a UN SEUL sur un
+    # disque dont les sommets sont a 0,98 m : des points legitimement proches
+    # ne sont pas des doublons.
+    s = s[np.r_[True, np.diff(s) > 1e-6 * L]]
+    m = len(s)                                   # l'union en ajoute : on resynchronise
     p = np.c_[np.interp(s, d0, ferme[:, 0]), np.interp(s, d0, ferme[:, 1])]
 
     rng = np.random.default_rng(graine)

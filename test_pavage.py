@@ -106,14 +106,17 @@ def test_le_bord_ondule_vraiment():
     sommets du bord ondule a la frontiere d'origine : sur un buffer elle est
     nulle partout.
     """
+    # ⚠️ AMPLITUDE EXPLICITE : l'ondulation est desactivee par defaut depuis le
+    # 03/10/2026. Ce test porte sur la FONCTION, qui doit rester juste pour le
+    # jour ou un trace trop geometrique la redemanderait.
     u = _ruban_coude()
-    q = OT.bord_irregulier(u, graine=3)
+    q = OT.bord_irregulier(u, amplitude=0.35, graine=3)
     pts = np.asarray(q.exterior.coords)
     d = np.array([u.exterior.distance(__import__("shapely").geometry.Point(p))
                   for p in pts])
-    assert d.max() > 0.5 * OT.BORD_AMPLITUDE, (
+    assert d.max() > 0.5 * 0.35, (
         f"ecart maximal {d.max():.3f} m : le bord est reste droit")
-    assert d.max() < 2.0 * OT.BORD_AMPLITUDE, (
+    assert d.max() < 2.0 * 0.35, (
         f"ecart maximal {d.max():.3f} m : l'ondulation part en vrille")
     assert np.mean(d > 0.1) > 0.5, "l'ondulation ne touche qu'une poignee de sommets"
 
@@ -132,7 +135,7 @@ def test_le_bord_ondule_sans_faire_de_dents_de_scie():
     """
     from shapely.geometry import Point as P
     disque = P(0, 0).buffer(40.0, quad_segs=64)
-    q = OT.bord_irregulier(disque, graine=4)
+    q = OT.bord_irregulier(disque, amplitude=0.35, graine=4)
     p = np.asarray(q.exterior.coords)[:-1]
     v = np.roll(p, -1, 0) - p
     v /= np.maximum(np.hypot(*v.T), 1e-9)[:, None]
@@ -140,14 +143,14 @@ def test_le_bord_ondule_sans_faire_de_dents_de_scie():
     # le disque lui-meme casse de 360/256 = 1,4 deg par segment : on vise large
     assert np.percentile(ang, 99) < 20.0, (
         f"cassure au 99e centile : {np.percentile(ang, 99):.1f} deg — dents de scie")
-    assert OT.BORD_AMPLITUDE * 2 * math.pi / OT.BORD_PAS < 0.35, (
+    assert 0.35 * 2 * math.pi / OT.BORD_PAS < 0.35, (
         "la pente nominale du bord depasse 0,35 : il fera des pointes")
 
 
 def test_l_ondulation_ne_change_pas_la_surface():
     """Elle deplace le bord, elle ne cree ni ne detruit de la grave."""
     for forme in (_ruban_coude(), _boucle_avec_trou()):
-        q = OT.bord_irregulier(forme, graine=5)
+        q = OT.bord_irregulier(forme, amplitude=0.35, graine=5)
         assert q.area == pytest.approx(forme.area, rel=0.12), (
             f"{q.area:.0f} m2 au lieu de {forme.area:.0f} : l'aire a derive")
 
@@ -161,7 +164,7 @@ def test_une_piste_ondulee_reste_d_un_seul_tenant():
     for largeur in (1.6, 2.5, 5.0):
         u = LineString([(0, 0), (150, 0), (150, 60)]).buffer(
             largeur, cap_style=2, join_style=2)
-        q = OT.bord_irregulier(u, graine=11)
+        q = OT.bord_irregulier(u, amplitude=0.35, graine=11)
         assert q.is_valid, f"largeur {largeur} : geometrie invalide"
         assert len(list(getattr(q, "geoms", [q]))) == 1, (
             f"largeur {largeur} m : la piste a ete coupee en morceaux")
@@ -169,7 +172,7 @@ def test_une_piste_ondulee_reste_d_un_seul_tenant():
 
 def test_le_bord_ondule_reste_pavable():
     """Les deux corrections doivent tenir ensemble."""
-    q = OT.bord_irregulier(_boucle_avec_trou(), graine=2)
+    q = OT.bord_irregulier(_boucle_avec_trou(), amplitude=0.35, graine=2)
     couvert = unary_union(OT.trianguler_surface(q))
     assert q.difference(couvert).area < 1e-6 * q.area
     assert couvert.difference(q).area < 1e-6 * q.area
@@ -249,7 +252,11 @@ def test_une_cote_reglementaire_n_est_pas_ondulee():
         f"l'aire d'aspiration fait {aire[0].area:.2f} m2 au lieu de 32 : "
         f"une cote verifiee a l'instruction a ete deformee")
     assert len(aire[0].exterior.coords) == 5, "l'aire a ete reechantillonnee"
-    assert len(piste[0].exterior.coords) > 100, "la piste n'a pas ondule"
+    # ⚠️ L'ONDULATION EST DESACTIVEE depuis le 03/10/2026 : ce qui est verifie
+    # ici est que la REGLE tient — la categorie decide, et non la geometrie —
+    # et elle tiendra encore si l'on rallume `BORD_AMPLITUDE`.
+    assert "sdis" not in OT.CATEGORIES_A_BORD_IRREGULIER
+    assert "piste" in OT.CATEGORIES_A_BORD_IRREGULIER
 
 
 # ------------------------------------------- le fondu au contact de l'herbe
@@ -341,3 +348,86 @@ def test_une_piste_trop_etroite_pour_un_coeur_reste_entiere():
 def test_la_largeur_du_fondu_est_nommee():
     assert 0.2 <= OT.FONDU_BORD <= 1.0, (
         f"{OT.FONDU_BORD} m : hors du domaine d'une frange herbe/grave")
+
+
+# ------------------------------- deux rives qui ne font qu'une seule piste
+def _anneau_de(rayon, n=64, cx=0.0, cy=0.0):
+    t = np.linspace(0, 2 * math.pi, n, endpoint=False)
+    return [(cx + rayon * math.cos(a), cy + rayon * math.sin(a)) for a in t]
+
+
+class _ScnDeuxRives:
+    """Une piste en anneau dessinee par ses DEUX BORDS, comme sur un plan."""
+
+    def __init__(self, r_ext=80.0, r_int=75.0):
+        self.tables = []
+        self.lignes = {"piste": [
+            {"pts": _anneau_de(r_ext), "fermee": True, "couche": "piste_a_creer"},
+            {"pts": _anneau_de(r_int), "fermee": True, "couche": "piste_a_creer"},
+        ]}
+
+
+def test_deux_rives_imbriquees_font_une_seule_piste():
+    """⚠️⚠️ CHAQUE BORD, PRIS SEPAREMENT, « ENCLOT » TOUT LE SITE.
+
+    `est_un_axe` les reconnait donc tous les deux comme des axes et dilate
+    chacun a cinq metres : la piste sort deux fois trop large la ou les bords
+    sont voisins, et de travers la ou ils divergent.
+
+    Mesure du 03/10/2026 sur Saint-Aubin, en coupe perpendiculaire a l'axe de
+    visee : 11,1 m de grave a 10, 40 et 80 m pour une piste que `projet.json`
+    declare a 5 m. Le chef de projet a vu « une irregularite dans la largeur de
+    la piste au loin », et l'ecart etait reel.
+    """
+    scn = _ScnDeuxRives(80.0, 75.0)
+    aire = sum(p.area for p in OT._polygones_durs(scn, 0.0, 0.0, 500.0))
+    attendu = math.pi * (80.0 ** 2 - 75.0 ** 2)
+    assert aire == pytest.approx(attendu, rel=0.03), (
+        f"{aire:.0f} m2 au lieu de {attendu:.0f} : les deux rives ont ete "
+        f"dilatees chacune de son cote")
+
+
+def test_la_largeur_rendue_est_celle_de_l_entre_deux():
+    scn = _ScnDeuxRives(80.0, 75.0)
+    u = unary_union(OT._polygones_durs(scn, 0.0, 0.0, 500.0))
+    coupe = LineString([(0, 0), (200, 0)]).intersection(u)
+    assert coupe.length == pytest.approx(5.0, abs=0.3), (
+        f"{coupe.length:.1f} m traverses au lieu de 5")
+
+
+def test_un_axe_isole_est_toujours_dilate():
+    """Le garde-fou : sans jumeau, un trace ferme reste un axe a dilater."""
+    class _Seule:
+        tables = []
+        lignes = {"piste": [{"pts": _anneau_de(80.0), "fermee": True,
+                             "couche": "piste_a_creer"}]}
+    aire = sum(p.area for p in OT._polygones_durs(_Seule(), 0.0, 0.0, 500.0))
+    attendu = 2 * math.pi * 80.0 * OT.LARGEUR_PISTE_DEFAUT
+    assert aire == pytest.approx(attendu, rel=0.08), (
+        f"{aire:.0f} m2 : l'axe isole n'a pas ete dilate")
+
+
+def test_deux_traces_trop_eloignes_ne_sont_pas_des_rives():
+    """⚠️ SANS LE CRITERE DE LARGEUR, UNE PISTE AVALERAIT CE QU'ELLE ENTOURE.
+
+    Deux anneaux distants de trente metres ne sont pas les bords d'une voie :
+    les apparier rendrait 30 m de grave de large.
+    """
+    scn = _ScnDeuxRives(80.0, 50.0)
+    aire = sum(p.area for p in OT._polygones_durs(scn, 0.0, 0.0, 500.0))
+    anneau_large = math.pi * (80.0 ** 2 - 50.0 ** 2)
+    dilates = 2 * math.pi * (80.0 + 50.0) * OT.LARGEUR_PISTE_DEFAUT
+    assert aire == pytest.approx(dilates, rel=0.10), (
+        f"{aire:.0f} m2 au lieu de {dilates:.0f} : les deux anneaux n'ont pas "
+        f"ete traites comme deux axes independants")
+    assert aire < 0.5 * anneau_large, (
+        f"{aire:.0f} m2 : deux traces a 30 m l'un de l'autre ont ete apparies")
+
+
+def test_le_bord_n_ondule_plus_par_defaut():
+    """« Pas necessaire de faire des dents de scie, juste le fondu le long de
+    tout le lineaire sera plus realiste » — le chef de projet, 03/10/2026."""
+    assert OT.BORD_AMPLITUDE == 0.0
+    u = _ruban_coude()
+    assert OT.bord_irregulier(u).equals(u) or \
+        OT.bord_irregulier(u).symmetric_difference(u).area < 1e-6 * u.area

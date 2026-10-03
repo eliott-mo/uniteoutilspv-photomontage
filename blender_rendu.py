@@ -351,7 +351,17 @@ def materiaux(reglages=None):
         "herbe": _mat_herbe(MP.saturer(r.get("herbe_rgb", (104, 120, 74)))),
         # ⚠️ UNE TOISON N'EST PAS BLANCHE. Sale, grise et mate : un blanc
         # pur ferait une tache plus claire que le ciel a l'horizon.
-        "laine": _mat("laine", (176, 170, 158), 0.93, 0.0),
+        # ⚠️ UNE TOISON DE PRE EST SALE. A (176,170,158) les betes rendaient a
+        # 192 de clarte contre 86 pour le chaume voisin : des moutons de creche,
+        # les objets les plus clairs de l'image. Une brebis au pre est entre 150
+        # et 185 une fois rendue ; son albedo est celui d'une laine grasse et
+        # poussiereuse, pas d'un pull lave.
+        "laine": _mat("laine", (155, 148, 134), 0.93, 0.0),
+        # ⚠️ LE SIGNE LE PLUS FORT A QUINZE PIXELS. Une brebis rustique a la
+        # face et les pattes sombres sur une toison creme ; c'est ce contraste
+        # qui la fait lire comme un mouton et non comme un caillou clair. Voir
+        # `exporter_blender._mouton`.
+        "tete_mouton": _mat("tete_mouton", (85, 72, 62), 0.88, 0.0),
         "sol_ombre": _mat("sol_ombre", (120, 130, 95), 0.95, 0.0),
     }
 
@@ -498,6 +508,15 @@ def eclairer(scene, data):
     d = bpy.data.lights.new("soleil", type="SUN")
     d.angle = math.radians(0.53)
     d.energy = float(s.get("puissance", 3.0))
+    # ⚠️ UN SOLEIL BLANC EST UN SOLEIL AU ZENITH. Blender cree la lampe en blanc
+    # pur ; a 13 deg de hauteur le faisceau direct est franchement chaud, et
+    # sans cette teinte le montage sort froid sur une photo chaude. La couleur
+    # est calculee a l'export par `preparer_vue.couleur_soleil` et voyage avec
+    # la scene — ce script ne doit rien savoir du modele atmospherique.
+    # Pas de couleur fournie : on reste blanc, comme les scenes anterieures.
+    coul = s.get("couleur")
+    if coul:
+        d.color = tuple(float(v) for v in coul[:3])
     ob = bpy.data.objects.new("soleil", d)
     scene.collection.objects.link(ob)
     az = math.radians(s["azimut"]); el = math.radians(s["elevation"])

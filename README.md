@@ -209,6 +209,25 @@ rendrait un module bleu nuit en aplat beige. Et le matériau de module par défa
 `blender_rendu` est un calage **sous ciel couvert** : sous un soleil franc il faut le
 module physique (base 16/20/33, rugosité 0,10, spéculaire 0,5).
 
+**Un soleil blanc est un soleil au zénith.** Blender crée la lampe SUN en blanc pur, et la
+chaîne ne lui donnait aucune couleur. À 13,4° de hauteur — Saint-Aubin, photo 2, 8 h 40 —
+la masse d'air vaut 4,2 et le faisceau direct est franchement chaud : sans teinte, le
+montage sortait à [122,129,124], *plus bleu que rouge*, posé sur une photo dont le chaume
+ensoleillé est à [113,95,72]. `preparer_vue.couleur_soleil` donne la teinte (Kasten-Young
+puis Rayleigh en λ⁻⁴), **renormalisée sur le canal le plus fort** : l'atténuation globale
+reste celle de `puissance`, sinon deux réglages agiraient sur la même chose.
+
+**Le granulat d'une piste est sous le pixel, et c'est lui qui faisait « béton désactivé ».**
+Sur Saint-Aubin la piste court de 3 à 290 m, sa distance *médiane* est 121 m, et à cette
+distance un caillou de 32 mm couvre **0,27 px**. Le Voronoï ne rendait donc jamais des
+cailloux : il rendait un bruit sous-pixel à fort contraste (écart-type local 18,6), et
+c'est ce scintillement qui retenait l'œil — d'où une piste jugée « trop imposante ». Les
+photos de référence le confirment : sur une piste de centrale, vue d'avion comme depuis le
+sol, **on ne voit aucun caillou**, seulement un ruban pâle et chaud et des variations à
+l'échelle du *mètre*. Et ces pistes-là sont très claires sans être imposantes : ce n'est
+pas la clarté qui accroche l'œil, c'est le contraste local. D'où `VOILE_FINES`, qui noie le
+grain, et les deux bruits à 2,6 m et 11 m, qui portent ce qui se voit vraiment.
+
 **Une ombre portée n'est pas du noir.** Cycles la rend comme un alpha sur du RGB nul :
 composée telle quelle, un alpha de 0,89 ne laisse que 11 % de la lumière. Un sol à l'ombre
 sous un ciel dégagé en garde 40 à 55 %, éclairé par le ciel et d'une lumière bleue.

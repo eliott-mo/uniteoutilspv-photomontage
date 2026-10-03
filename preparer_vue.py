@@ -182,6 +182,40 @@ def position_soleil(horodatage, lat, lon):
             "instant": dt.strftime("%d/%m/%Y %H:%M %Z")}
 
 
+# Longueurs d'onde representatives des trois primaires sRGB, en micrometres.
+LAMBDA_RVB = (0.610, 0.550, 0.465)
+
+
+def couleur_soleil(elevation):
+    """Couleur du faisceau direct a cette hauteur, en lineaire, max ramene a 1.
+
+    ⚠️ UN SOLEIL BLANC EST UN SOLEIL AU ZENITH. Blender cree la lampe SUN en
+    blanc pur et la chaine ne lui donnait aucune couleur. Un montage pris a
+    8 h 40, soleil a 13,4 deg, sortait donc froid alors que la photo est
+    chaude : sur Saint-Aubin la piste rendait [122,129,124] quand le chaume
+    ensoleille de la meme photo est a [113,95,72].
+
+    Le faisceau direct traverse une masse d'air d'autant plus epaisse que le
+    soleil est bas, et la diffusion Rayleigh lui retire le bleu en lambda^-4.
+    On applique donc exp(-tau.m) :
+      - m, masse d'air de Kasten-Young (1989), qui vaut 1 au zenith et 4,2 a
+        13 deg — d'ou un rougissement tres sensible le matin ;
+      - tau = 0,008735 . lambda^-4,08, epaisseur optique de Rayleigh au niveau
+        de la mer.
+
+    ⚠️ ON RENORMALISE SUR LE CANAL LE PLUS FORT : seule la TEINTE est fixee
+    ici. L'attenuation globale du faisceau reste du ressort de `puissance`, qui
+    se cale sur la photo — sinon deux reglages agiraient sur la meme chose.
+
+    L'aerosol n'est pas modelise ; par temps charge il rougirait davantage.
+    """
+    h = max(float(elevation), 0.5)
+    m = 1.0 / (math.sin(math.radians(h))
+               + 0.50572 * (h + 6.07995) ** -1.6364)
+    t = [math.exp(-0.008735 * lam ** -4.08 * m) for lam in LAMBDA_RVB]
+    return [round(v / max(t), 4) for v in t]
+
+
 def nettoyer_sharepoint(html):
     """Retire les metadonnees que SharePoint/OneDrive injecte dans les fichiers HTML.
 

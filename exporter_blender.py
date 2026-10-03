@@ -742,33 +742,66 @@ MOUTON_L, MOUTON_H, MOUTON_l = 1.10, 0.75, 0.40
 #: Ecart minimal entre deux betes, et retrait du bord de l'enceinte.
 MOUTON_ECART, MOUTON_RETRAIT = 3.0, 4.0
 
+#: Part des betes qui relevent la tete. Un troupeau entier tete baissee fait
+#: decor ; un tiers de tetes hautes suffit a le rendre vivant.
+MOUTON_PART_TETE_HAUTE = 0.35
 
-def _mouton(bloc, x, y, zs, cap, na=14, nl=9):
-    """Une brebis : corps bombe, encolure, tete baissee, quatre pattes fines.
+
+def _mouton(blocs, x, y, zs, cap, broute=True, na=18, nl=12):
+    """Une brebis : toison bosselee, tete et pattes sombres, oreilles ecartees.
 
     ⚠️ « LES MOUTONS SONT DES CUBES » — le chef de projet, 03/10/2026, devant
-    la premiere version en prismes. Un corps a six faces se lit comme une
-    caisse des qu'il depasse dix pixels, et le but meme de la bete est d'etre
-    reconnue d'un coup d'oeil.
+    la premiere version en prismes. Puis, devant la seconde : « pas moyen de
+    faire mieux ? je vois des rendus infiniment mieux sur Blender ».
 
-    Le corps est donc une surface de revolution a section ELLIPTIQUE, plus
-    haute que large — une brebis en toison est bombee sur le dos — et dont le
-    rayon s'eteint en douceur aux deux bouts. Le profil `(1 - (2s-1)^2)^0,38`
-    donne des extremites emoussees et non pointues : une toison n'a pas de nez.
+    LES MODELES QU'IL CITE SONT DES MAILLAGES SCULPTES AVEC SYSTEME DE POILS,
+    rendus a mille pixels de haut. Ici la bete la plus proche fait 32 px de
+    long et la plus lointaine 5 px (mesure sur Saint-Aubin, photo 2 : 35 a
+    240 m a f_px 1022). A cette taille une toison poil a poil ne depose aucun
+    pixel. Ce qui se lit, dans l'ordre :
+
+      1. LA SILHOUETTE — bosselee, pas lisse : une ellipse parfaite se lit
+         comme un galet. D'ou `toison`, deux harmoniques croisees sur le rayon.
+      2. LE CONTRASTE TETE/CORPS — une brebis rustique a la face et les pattes
+         sombres sur une toison creme. C'est le signe le plus fort a quinze
+         pixels, et il demande deux materiaux : d'ou le retour en DEUX BLOCS.
+      3. LES OREILLES, ecartees a l'horizontale : rien d'autre dans un pre n'a
+         cette silhouette-la.
+      4. LA VARIETE DES POSES — un troupeau entier tete baissee fait decor.
+
+    Ce qu'on ne peut pas faire ici : la toison poil a poil. Elle demanderait un
+    systeme de particules, inutile a ces distances et couteux a chaque rendu.
     """
     c, si = math.cos(cap), math.sin(cap)
+    laine, tete_b = blocs["laine"], blocs["tete"]
 
     def P(u, v, w):
         """u le long du corps (vers l'avant), v en travers, w la hauteur."""
         return [x + u * c - v * si, y + u * si + v * c, zs + w]
 
+    # ⚠️ L'ELANCEMENT DU TRONC FAIT LA SILHOUETTE, ET IL ETAIT FAUX. La v7
+    # montait un tronc de 0,74 m pour 0,47 m de profondeur, soit un elancement
+    # de 1,57 : a vingt pixels les betes lisaient comme des CHAMPIGNONS PALES
+    # SUR TIGES. Une brebis est a 2,3-2,4 (tronc 0,92 m, profondeur 0,39 m), et
+    # aucune bosse de toison ne rattrape une silhouette fausse.
     hp = 0.36                       # hauteur de patte
-    Lc = 0.74                       # longueur du tronc
-    a0, b0 = 0.20, 0.235            # demi-largeur et demi-hauteur du tronc
+    Lc = 0.92                       # longueur du tronc
+    a0, b0 = 0.175, 0.195           # demi-largeur et demi-hauteur du tronc
     zc = hp + b0 * 0.96             # ligne de dos
 
     def profil(t):
         return max(0.08, (1.0 - (2.0 * t - 1.0) ** 2) ** 0.38)
+
+    def toison(t, k):
+        """Bosses de la toison, deterministes : la laine n'est pas lisse.
+
+        ⚠️ AMPLITUDE BRIDEE : au-dela de 8 % la section cesse d'etre une
+        ellipse et la bete devient un nuage. Voir le test de rondeur.
+        """
+        a = 2.0 * math.pi * k / na
+        return (1.0 + 0.035 * math.sin(5.0 * a + 9.0 * t)
+                + 0.022 * math.sin(8.0 * a - 5.0 * t)
+                + 0.018 * math.sin(13.0 * t + 1.3))
 
     # --- tronc : nl stations le long du corps, na secteurs autour
     anneaux = []
@@ -777,60 +810,73 @@ def _mouton(bloc, x, y, zs, cap, na=14, nl=9):
         f = profil(t)
         a, b = a0 * f * (1.0 + 0.10 * t), b0 * f * (1.0 + 0.06 * t)
         u = (t - 0.5) * Lc
-        anneaux.append([P(u, a * math.cos(2 * math.pi * k / na),
-                          zc + b * math.sin(2 * math.pi * k / na))
+        anneaux.append([P(u, a * toison(t, k) * math.cos(2 * math.pi * k / na),
+                          zc + b * toison(t, k) * math.sin(2 * math.pi * k / na))
                         for k in range(na)])
     for i in range(nl):
         for k in range(na):
             j2 = (k + 1) % na
-            bloc["f"].append(_quad(bloc["v"], list(anneaux[i][k]), list(anneaux[i][j2]),
-                                   list(anneaux[i + 1][j2]), list(anneaux[i + 1][k])))
+            laine["f"].append(_quad(laine["v"], list(anneaux[i][k]),
+                                    list(anneaux[i][j2]),
+                                    list(anneaux[i + 1][j2]), list(anneaux[i + 1][k])))
     # bouchons avant et arriere
     for ann, sens in ((anneaux[0], -1), (anneaux[-1], +1)):
         cen = P(((-0.5 if sens < 0 else 0.5) * Lc) * 1.03, 0.0, zc)
         for k in range(na):
             j2 = (k + 1) % na
             a_, b_ = (ann[k], ann[j2]) if sens > 0 else (ann[j2], ann[k])
-            bloc["f"].append(_quad(bloc["v"], list(a_), list(b_), list(cen), list(cen)))
+            laine["f"].append(_quad(laine["v"], list(a_), list(b_),
+                                    list(cen), list(cen)))
 
-    # --- encolure et tete : une petite ellipsoide avancee et BAISSEE
+    # --- encolure et tete. BROUTE ou RELEVE : un troupeau fige fait decor.
     ta, tb, Lt = 0.085, 0.10, 0.26
-    uo, wo = Lc * 0.52 + 0.10, zc - 0.17        # la bete broute
-    nt_, nh = 8, 6
+    nt_, nh = 10, 6
+    if broute:
+        uo, wo, pente = Lc * 0.52 + 0.10, zc - 0.17, -0.09
+    else:
+        uo, wo, pente = Lc * 0.52 + 0.06, zc + 0.11, +0.03
     tete = []
     for i in range(nh + 1):
         t = i / nh
         f = profil(t) ** 0.8
         u = uo + (t - 0.5) * Lt
-        w = wo - 0.09 * t                        # museau vers le sol
+        w = wo + pente * t
         tete.append([P(u, ta * f * math.cos(2 * math.pi * k / nt_),
                        w + tb * f * math.sin(2 * math.pi * k / nt_))
                      for k in range(nt_)])
     for i in range(nh):
         for k in range(nt_):
             j2 = (k + 1) % nt_
-            bloc["f"].append(_quad(bloc["v"], list(tete[i][k]), list(tete[i][j2]),
-                                   list(tete[i + 1][j2]), list(tete[i + 1][k])))
-    # encolure : un fuseau du tronc a la tete
+            tete_b["f"].append(_quad(tete_b["v"], list(tete[i][k]), list(tete[i][j2]),
+                                     list(tete[i + 1][j2]), list(tete[i + 1][k])))
+    # encolure : un fuseau du tronc a la tete. Elle est EN LAINE, pas en face.
     for k in range(nt_):
         j2 = (k + 1) % nt_
-        bloc["f"].append(_quad(bloc["v"], list(anneaux[-1][k * na // nt_]),
-                               list(anneaux[-1][j2 * na // nt_]),
-                               list(tete[0][j2]), list(tete[0][k])))
+        laine["f"].append(_quad(laine["v"], list(anneaux[-1][k * na // nt_]),
+                                list(anneaux[-1][j2 * na // nt_]),
+                                list(tete[0][j2]), list(tete[0][k])))
 
-    # --- pattes : quatre batonnets a six pans, legerement effiles
+    # --- oreilles : deux palettes portees en travers, legerement vers l'arriere
+    ub, wb = uo - Lt * 0.16, wo + pente * 0.35
+    for sg in (+1, -1):
+        d0 = sg * ta * 0.80
+        d1 = sg * (ta * 0.80 + 0.085)
+        tete_b["f"].append(_quad(
+            tete_b["v"],
+            P(ub + 0.030, d0, wb + tb * 0.50), P(ub - 0.045, d0, wb + tb * 0.28),
+            P(ub - 0.085, d1, wb - tb * 0.10), P(ub - 0.015, d1, wb + tb * 0.12)))
+
+    # --- pattes : quatre batonnets a six pans, SOMBRES comme la face
     for du, dv in ((Lc * 0.30, a0 * 0.60), (Lc * 0.30, -a0 * 0.60),
                    (-Lc * 0.32, a0 * 0.62), (-Lc * 0.32, -a0 * 0.62)):
         for k in range(6):
             t0, t1 = 2 * math.pi * k / 6, 2 * math.pi * (k + 1) / 6
-            for r, w in ((0.028, 0.0), (0.040, hp)):
-                pass
             b0_ = [P(du + 0.028 * math.cos(t0), dv + 0.028 * math.sin(t0), 0.0),
                    P(du + 0.028 * math.cos(t1), dv + 0.028 * math.sin(t1), 0.0)]
             b1_ = [P(du + 0.042 * math.cos(t1), dv + 0.042 * math.sin(t1), hp + 0.03),
                    P(du + 0.042 * math.cos(t0), dv + 0.042 * math.sin(t0), hp + 0.03)]
-            bloc["f"].append(_quad(bloc["v"], list(b0_[0]), list(b0_[1]),
-                                   list(b1_[0]), list(b1_[1])))
+            tete_b["f"].append(_quad(tete_b["v"], list(b0_[0]), list(b0_[1]),
+                                     list(b1_[0]), list(b1_[1])))
 
 
 def geometrie_moutons(scn, sol_abs, E0, N0, dmax=400.0, nombre=14, graine=19):
@@ -866,7 +912,8 @@ def geometrie_moutons(scn, sol_abs, E0, N0, dmax=400.0, nombre=14, graine=19):
 
     rng = np.random.default_rng(graine)
     x0, y0, x1, y1 = libre.bounds
-    bloc, poses = {"v": [], "f": []}, []
+    blocs = {"laine": {"v": [], "f": []}, "tete": {"v": [], "f": []}}
+    poses = []
     for _ in range(nombre * 400):
         if len(poses) >= nombre:
             break
@@ -878,8 +925,24 @@ def geometrie_moutons(scn, sol_abs, E0, N0, dmax=400.0, nombre=14, graine=19):
         if any(math.hypot(p.x - q[0], p.y - q[1]) < MOUTON_ECART for q in poses):
             continue
         poses.append((p.x, p.y))
-        _mouton(bloc, p.x, p.y, sol_abs(p.x, p.y), rng.uniform(0, 2 * math.pi))
-    return bloc if bloc["f"] else None
+        _mouton(blocs, p.x, p.y, sol_abs(p.x, p.y), rng.uniform(0, 2 * math.pi),
+                broute=bool(rng.random() > MOUTON_PART_TETE_HAUTE))
+    return blocs if blocs["laine"]["f"] else None
+
+
+def _soleil_colore(soleil):
+    """Ajoute au soleil de la pose la TEINTE de son faisceau direct.
+
+    La couleur est calculee ici, en Python normal, et voyage dans la scene :
+    `blender_rendu` tourne dans le Python de Blender et ne doit pas embarquer
+    de modele atmospherique. Voir `preparer_vue.couleur_soleil`.
+    """
+    if not soleil or "elevation" not in soleil:
+        return soleil
+    from preparer_vue import couleur_soleil
+    s = dict(soleil)
+    s.setdefault("couleur", couleur_soleil(soleil["elevation"]))
+    return s
 
 
 def veut_sol_site(pose):
@@ -1014,8 +1077,13 @@ def exporter(num, sortie, pose=None, scn=None, dossier=None):
         # Le registre voyage AVEC la scene : `conformite` doit pouvoir la
         # confronter au plan sans rejouer l'export.
         "registre": registre,
-        "soleil": pose.get("soleil"),          # None si la photo n'a pas de date
+        "soleil": _soleil_colore(pose.get("soleil")),   # None sans date de photo
         "ciel": pose.get("ciel_rgb", [135, 156, 173]),
+        # ⚠️ L'HEMISPHERE BAS N'ETAIT JAMAIS TRANSMIS : `blender_rendu` tombait
+        # toujours sur son defaut [86,92,62], un sol VERT, alors que celui de
+        # Saint-Aubin est un chaume a [105,87,67]. Un module, presque un
+        # miroir, renvoie cet hemisphere-la.
+        "sol_rgb": pose.get("sol_rgb", [86, 92, 62]),
         # PERSPECTIVE AERIENNE. Declaree a la pose, parce que la portee
         # d'extinction est une propriete du JOUR ou la photo a ete prise, et
         # qu'elle se mesure sur cette photo-la : prendre deux masses sombres de
@@ -1042,7 +1110,9 @@ def exporter(num, sortie, pose=None, scn=None, dossier=None):
             {"materiau": "cadre", **local(cadre)},
             {"materiau": "bois", **local(bois)},
             {"materiau": "grillage", **local(grillage)},
-            *([{"materiau": "laine", **local(moutons)}] if moutons else []),
+            *([{"materiau": "laine", **local(moutons["laine"])},
+               {"materiau": "tete_mouton", **local(moutons["tete"])}]
+              if moutons else []),
             {"materiau": "haie", **local(haie)},
             {"materiau": "feuillage", **local(cartes)},
             {"materiau": "branche", **local(bois_haie)},

@@ -737,7 +737,9 @@ def couleur_vegetation(chemin_photo, horizon_v):
 # ------------------------------------------------------------------ moutons
 #: Brebis de race rustique, debout, tete baissee. Longueur museau-queue,
 #: hauteur au garrot, largeur. Ordres de grandeur, pas une morphologie.
-MOUTON_L, MOUTON_H, MOUTON_l = 1.10, 0.75, 0.40
+#: Les cotes vivent desormais dans `mouton.py`, avec la peau qu'elles decrivent.
+#: On garde ici l'encombrement, qui sert a espacer les betes dans la pature.
+MOUTON_L, MOUTON_H, MOUTON_l = 1.25, 0.78, 0.40
 
 #: Ecart minimal entre deux betes, et retrait du bord de l'enceinte.
 MOUTON_ECART, MOUTON_RETRAIT = 3.0, 4.0
@@ -747,139 +749,45 @@ MOUTON_ECART, MOUTON_RETRAIT = 3.0, 4.0
 MOUTON_PART_TETE_HAUTE = 0.35
 
 
-def _mouton(blocs, x, y, zs, cap, broute=True, na=18, nl=12):
-    """Une brebis : toison bosselee, tete et pattes sombres, oreilles ecartees.
+#: Bornes du pas de polygonisation d'une brebis, en metres. ⚠️ EN DESSOUS ON
+#: PAIE POUR DES TRIANGLES SOUS LE PIXEL — a 2 cm, trente betes pesent 381 000
+#: faces et une trentaine de megaoctets de JSON dans un dossier OneDrive. AU
+#: DESSUS DE 4,5 cm LES OREILLES DISPARAISSENT : mesure du 03/10/2026, leur
+#: envergure tombe de 0,37 a 0,15 m entre 40 et 55 mm de pas, et avec elles le
+#: signe qui nomme l'animal a quinze pixels.
+PAS_MOUTON_MIN, PAS_MOUTON_MAX = 0.015, 0.045
 
-    ⚠️ « LES MOUTONS SONT DES CUBES » — le chef de projet, 03/10/2026, devant
-    la premiere version en prismes. Puis, devant la seconde : « pas moyen de
-    faire mieux ? je vois des rendus infiniment mieux sur Blender ».
+#: Cotes d'un triangle visees, en pixels, sur la bete la plus proche. ⚠️ VISER
+#: LE PIXEL EST UN GASPILLAGE : a un triangle par pixel, trente betes a cinq
+#: metres pesent un MILLION de faces. Ce qui se lit d'un animal a cette taille
+#: est sa SILHOUETTE, et trois pixels suffisent a la porter.
+PIXELS_PAR_TRIANGLE = 3.0
 
-    LES MODELES QU'IL CITE SONT DES MAILLAGES SCULPTES AVEC SYSTEME DE POILS,
-    rendus a mille pixels de haut. Ici la bete la plus proche fait 32 px de
-    long et la plus lointaine 5 px (mesure sur Saint-Aubin, photo 2 : 35 a
-    240 m a f_px 1022). A cette taille une toison poil a poil ne depose aucun
-    pixel. Ce qui se lit, dans l'ordre :
 
-      1. LA SILHOUETTE — bosselee, pas lisse : une ellipse parfaite se lit
-         comme un galet. D'ou `toison`, deux harmoniques croisees sur le rayon.
-      2. LE CONTRASTE TETE/CORPS — une brebis rustique a la face et les pattes
-         sombres sur une toison creme. C'est le signe le plus fort a quinze
-         pixels, et il demande deux materiaux : d'ou le retour en DEUX BLOCS.
-      3. LES OREILLES, ecartees a l'horizontale : rien d'autre dans un pre n'a
-         cette silhouette-la.
-      4. LA VARIETE DES POSES — un troupeau entier tete baissee fait decor.
+def _pas_utile(distance, f_px):
+    """Pas de grille tel qu'un triangle fasse environ un pixel sur la bete la
+    plus proche. Sans focale connue, on prend le pas le plus grossier utile."""
+    if not f_px or not distance:
+        return PAS_MOUTON_MAX
+    return float(np.clip(PIXELS_PAR_TRIANGLE * distance / float(f_px),
+                         PAS_MOUTON_MIN, PAS_MOUTON_MAX))
 
-    Ce qu'on ne peut pas faire ici : la toison poil a poil. Elle demanderait un
-    systeme de particules, inutile a ces distances et couteux a chaque rendu.
+
+def _peaux(pas, graine=0):
+    """Les deux peaux de reference, en coordonnees locales : broute, tete haute.
+
+    ⚠️ ON NE CONSTRUIT PAS TRENTE FOIS LE MEME ANIMAL. Polygoniser un champ de
+    distance coute une seconde ; trente betes couteraient une demi-minute pour
+    rendre trente fois la meme chose. On en fait DEUX, qu'on place ensuite par
+    rotation et translation — ce qui a aussi le merite de garder le maillage
+    identique d'une bete a l'autre, donc comparable.
     """
-    c, si = math.cos(cap), math.sin(cap)
-    laine, tete_b = blocs["laine"], blocs["tete"]
-
-    def P(u, v, w):
-        """u le long du corps (vers l'avant), v en travers, w la hauteur."""
-        return [x + u * c - v * si, y + u * si + v * c, zs + w]
-
-    # ⚠️ L'ELANCEMENT DU TRONC FAIT LA SILHOUETTE, ET IL ETAIT FAUX. La v7
-    # montait un tronc de 0,74 m pour 0,47 m de profondeur, soit un elancement
-    # de 1,57 : a vingt pixels les betes lisaient comme des CHAMPIGNONS PALES
-    # SUR TIGES. Une brebis est a 2,3-2,4 (tronc 0,92 m, profondeur 0,39 m), et
-    # aucune bosse de toison ne rattrape une silhouette fausse.
-    hp = 0.36                       # hauteur de patte
-    Lc = 0.92                       # longueur du tronc
-    a0, b0 = 0.175, 0.195           # demi-largeur et demi-hauteur du tronc
-    zc = hp + b0 * 0.96             # ligne de dos
-
-    def profil(t):
-        return max(0.08, (1.0 - (2.0 * t - 1.0) ** 2) ** 0.38)
-
-    def toison(t, k):
-        """Bosses de la toison, deterministes : la laine n'est pas lisse.
-
-        ⚠️ AMPLITUDE BRIDEE : au-dela de 8 % la section cesse d'etre une
-        ellipse et la bete devient un nuage. Voir le test de rondeur.
-        """
-        a = 2.0 * math.pi * k / na
-        return (1.0 + 0.035 * math.sin(5.0 * a + 9.0 * t)
-                + 0.022 * math.sin(8.0 * a - 5.0 * t)
-                + 0.018 * math.sin(13.0 * t + 1.3))
-
-    # --- tronc : nl stations le long du corps, na secteurs autour
-    anneaux = []
-    for i in range(nl + 1):
-        t = i / nl
-        f = profil(t)
-        a, b = a0 * f * (1.0 + 0.10 * t), b0 * f * (1.0 + 0.06 * t)
-        u = (t - 0.5) * Lc
-        anneaux.append([P(u, a * toison(t, k) * math.cos(2 * math.pi * k / na),
-                          zc + b * toison(t, k) * math.sin(2 * math.pi * k / na))
-                        for k in range(na)])
-    for i in range(nl):
-        for k in range(na):
-            j2 = (k + 1) % na
-            laine["f"].append(_quad(laine["v"], list(anneaux[i][k]),
-                                    list(anneaux[i][j2]),
-                                    list(anneaux[i + 1][j2]), list(anneaux[i + 1][k])))
-    # bouchons avant et arriere
-    for ann, sens in ((anneaux[0], -1), (anneaux[-1], +1)):
-        cen = P(((-0.5 if sens < 0 else 0.5) * Lc) * 1.03, 0.0, zc)
-        for k in range(na):
-            j2 = (k + 1) % na
-            a_, b_ = (ann[k], ann[j2]) if sens > 0 else (ann[j2], ann[k])
-            laine["f"].append(_quad(laine["v"], list(a_), list(b_),
-                                    list(cen), list(cen)))
-
-    # --- encolure et tete. BROUTE ou RELEVE : un troupeau fige fait decor.
-    ta, tb, Lt = 0.085, 0.10, 0.26
-    nt_, nh = 10, 6
-    if broute:
-        uo, wo, pente = Lc * 0.52 + 0.10, zc - 0.17, -0.09
-    else:
-        uo, wo, pente = Lc * 0.52 + 0.06, zc + 0.11, +0.03
-    tete = []
-    for i in range(nh + 1):
-        t = i / nh
-        f = profil(t) ** 0.8
-        u = uo + (t - 0.5) * Lt
-        w = wo + pente * t
-        tete.append([P(u, ta * f * math.cos(2 * math.pi * k / nt_),
-                       w + tb * f * math.sin(2 * math.pi * k / nt_))
-                     for k in range(nt_)])
-    for i in range(nh):
-        for k in range(nt_):
-            j2 = (k + 1) % nt_
-            tete_b["f"].append(_quad(tete_b["v"], list(tete[i][k]), list(tete[i][j2]),
-                                     list(tete[i + 1][j2]), list(tete[i + 1][k])))
-    # encolure : un fuseau du tronc a la tete. Elle est EN LAINE, pas en face.
-    for k in range(nt_):
-        j2 = (k + 1) % nt_
-        laine["f"].append(_quad(laine["v"], list(anneaux[-1][k * na // nt_]),
-                                list(anneaux[-1][j2 * na // nt_]),
-                                list(tete[0][j2]), list(tete[0][k])))
-
-    # --- oreilles : deux palettes portees en travers, legerement vers l'arriere
-    ub, wb = uo - Lt * 0.16, wo + pente * 0.35
-    for sg in (+1, -1):
-        d0 = sg * ta * 0.80
-        d1 = sg * (ta * 0.80 + 0.085)
-        tete_b["f"].append(_quad(
-            tete_b["v"],
-            P(ub + 0.030, d0, wb + tb * 0.50), P(ub - 0.045, d0, wb + tb * 0.28),
-            P(ub - 0.085, d1, wb - tb * 0.10), P(ub - 0.015, d1, wb + tb * 0.12)))
-
-    # --- pattes : quatre batonnets a six pans, SOMBRES comme la face
-    for du, dv in ((Lc * 0.30, a0 * 0.60), (Lc * 0.30, -a0 * 0.60),
-                   (-Lc * 0.32, a0 * 0.62), (-Lc * 0.32, -a0 * 0.62)):
-        for k in range(6):
-            t0, t1 = 2 * math.pi * k / 6, 2 * math.pi * (k + 1) / 6
-            b0_ = [P(du + 0.028 * math.cos(t0), dv + 0.028 * math.sin(t0), 0.0),
-                   P(du + 0.028 * math.cos(t1), dv + 0.028 * math.sin(t1), 0.0)]
-            b1_ = [P(du + 0.042 * math.cos(t1), dv + 0.042 * math.sin(t1), hp + 0.03),
-                   P(du + 0.042 * math.cos(t0), dv + 0.042 * math.sin(t0), hp + 0.03)]
-            tete_b["f"].append(_quad(tete_b["v"], list(b0_[0]), list(b0_[1]),
-                                     list(b1_[0]), list(b1_[1])))
+    import mouton as MO
+    return {b: MO.maillage(b, pas=pas) for b in (True, False)}
 
 
-def geometrie_moutons(scn, sol_abs, E0, N0, dmax=400.0, nombre=14, graine=19):
+def geometrie_moutons(scn, sol_abs, E0, N0, dmax=400.0, nombre=14, graine=19,
+                      f_px=None):
     """Des brebis a l'echelle, posees dans l'inter-rang.
 
     ⚠️ CE N'EST PAS UN ORNEMENT, C'EST UNE ECHELLE. Sur une centrale
@@ -910,6 +818,8 @@ def geometrie_moutons(scn, sol_abs, E0, N0, dmax=400.0, nombre=14, graine=19):
     if libre.is_empty:
         return None
 
+    import mouton as MO
+
     rng = np.random.default_rng(graine)
     x0, y0, x1, y1 = libre.bounds
     blocs = {"laine": {"v": [], "f": []}, "tete": {"v": [], "f": []}}
@@ -924,9 +834,22 @@ def geometrie_moutons(scn, sol_abs, E0, N0, dmax=400.0, nombre=14, graine=19):
             continue
         if any(math.hypot(p.x - q[0], p.y - q[1]) < MOUTON_ECART for q in poses):
             continue
-        poses.append((p.x, p.y))
-        _mouton(blocs, p.x, p.y, sol_abs(p.x, p.y), rng.uniform(0, 2 * math.pi),
-                broute=bool(rng.random() > MOUTON_PART_TETE_HAUTE))
+        poses.append((p.x, p.y, bool(rng.random() > MOUTON_PART_TETE_HAUTE),
+                      rng.uniform(0, 2 * math.pi)))
+    if not poses:
+        return None
+    # ⚠️ LE PAS SE CHOISIT UNE FOIS LES BETES PLACEES, sur la plus proche :
+    # c'est elle qui fixe la finesse necessaire, et elle seule.
+    proche = min(math.hypot(x - E0, y - N0) for x, y, *_ in poses)
+    peaux = _peaux(_pas_utile(proche, f_px))
+    for p_x, p_y, broute, cap in poses:
+        v, f_laine, f_tete = peaux[broute]
+        w = np.round(MO.poser(v, p_x, p_y, float(sol_abs(p_x, p_y)), cap), 4).tolist()
+        for nom, f in (("laine", f_laine), ("tete", f_tete)):
+            b = blocs[nom]
+            n0 = len(b["v"])
+            b["v"].extend(w)
+            b["f"].extend((f + n0).tolist())
     return blocs if blocs["laine"]["f"] else None
 
 
@@ -1056,7 +979,8 @@ def exporter(num, sortie, pose=None, scn=None, dossier=None):
              if veut_sol_site(pose) else None)
     # UNE ECHELLE, PAS UN ORNEMENT. Voir `geometrie_moutons`.
     moutons = (geometrie_moutons(scn, sol_abs, E0, N0, dmax=portee,
-                                 nombre=int(pose.get("moutons", 0)))
+                                 nombre=int(pose.get("moutons", 0)),
+                                 f_px=pose.get("f_px"))
                if pose.get("moutons") else None)
     # LES OUVRAGES TECHNIQUES FONT PARTIE DU RENDU, toujours. Ils manquaient
     # jusqu'au 23/09/2026 : le montage de Saint-Cyr montrait des poteaux la ou

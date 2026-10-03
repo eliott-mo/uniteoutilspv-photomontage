@@ -366,6 +366,11 @@ def materiaux(reglages=None):
     }
 
 
+#: Materiaux dont la surface est COURBE dans la realite : on y interpole les
+#: normales. Partout ailleurs, les aretes du maillage sont de vraies aretes.
+LISSES = {"laine", "tete_mouton"}
+
+
 def monter(scene, data, mats):
     for o in list(bpy.data.objects):
         bpy.data.objects.remove(o, do_unlink=True)
@@ -388,7 +393,22 @@ def monter(scene, data, mats):
             continue
         me = bpy.data.meshes.new(bloc["materiau"])
         me.from_pydata([Vector(v) for v in bloc["v"]], [], bloc["f"])
+        # ⚠️ L'ATTRIBUT DE BORD VOYAGE AVEC LE MAILLAGE, PAS AVEC LE MATERIAU.
+        # C'est une propriete de chaque sommet — sa distance au bord de la
+        # surface — et le materiau s'en sert pour eteindre la grave au contact
+        # de l'herbe. Pose AVANT `validate()`, qui peut reordonner.
+        fondu = bloc.get("fondu")
+        if fondu and len(fondu) == len(bloc["v"]):
+            at = me.attributes.new(name="fondu", type="FLOAT", domain="POINT")
+            at.data.foreach_set("value", [float(x) for x in fondu])
         me.validate()
+        # ⚠️ UN ANIMAL N'A PAS DE FACETTES, UN MODULE SI. L'ombrage lisse
+        # interpole les normales entre faces : indispensable sur une peau
+        # polygonisee par marching cubes, qui serait sinon un tas d'eclats, et
+        # a proscrire sur un panneau ou une tole, dont les aretes sont vraies.
+        if bloc["materiau"] in LISSES:
+            for po in me.polygons:
+                po.use_smooth = True
         me.update()
         if portee > 0 and bloc["materiau"] != "sol_ombre":
             # ⚠️ LA BRUME SE CALCULE PAR SOMMET, pas par objet : une nappe de

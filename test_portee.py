@@ -74,3 +74,23 @@ def test_les_materiaux_de_la_pose_ne_sont_pas_perdus():
 def test_sans_materiaux_dans_la_pose_on_garde_la_mesure():
     m = EB.materiaux_scene({}, herbe=[9, 9, 9], haie=[8, 8, 8])
     assert m == {"herbe_rgb": [9, 9, 9], "haie_rgb": [8, 8, 8]}
+
+
+def test_le_sol_de_pature_peut_etre_laisse_a_la_photo():
+    """⚠️ L'IMAGE EST DEJA EN HERBE. Instruction du chef de projet, 03/10/2026 :
+    « on pourrait ne mettre aucune couleur au sol pour la partie pature, l'image
+    est deja en herbe donc ce n'est pas utile, on peut se contenter de mettre
+    juste la piste ».
+
+    C'est juste chaque fois que le couvert ne change pas : une pature ovine
+    reste de l'herbe, et la photo en montre une meilleure que tout materiau.
+
+    ⚠️ CE N'EST PAS LE DEFAUT, et le texte doit dire pourquoi. Le sol du site
+    bouche aussi les jeux entre tables, qui se superposent d'une rangee a
+    l'autre et font paraitre les panneaux translucides — 39 % des pixels rendus
+    a Gannay avaient un alpha entre 0,05 et 0,95. Sur une vue rasante a travers
+    plusieurs rangees, le retirer rouvre ce defaut.
+    """
+    assert EB.veut_sol_site({}) is True, "sans rien dire, on garde le sol"
+    assert EB.veut_sol_site({"sol_site": False}) is False
+    assert EB.veut_sol_site({"sol_site": True}) is True

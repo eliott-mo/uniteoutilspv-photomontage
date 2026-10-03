@@ -882,6 +882,26 @@ def geometrie_moutons(scn, sol_abs, E0, N0, dmax=400.0, nombre=14, graine=19):
     return bloc if bloc["f"] else None
 
 
+def veut_sol_site(pose):
+    """Dit si l'on monte le sol du site, ou si l'on laisse la photo.
+
+    ⚠️ L'IMAGE EST DEJA EN HERBE. Instruction du chef de projet du 03/10/2026 :
+    « on pourrait ne mettre aucune couleur au sol pour la partie pature, l'image
+    est deja en herbe donc ce n'est pas utile, on peut se contenter de mettre
+    juste la piste ». C'est juste chaque fois que le couvert ne change pas :
+    une pature ovine reste de l'herbe, et la photo en montre une meilleure que
+    tout materiau procedural.
+
+    ⚠️ MAIS CE N'EST PAS LE DEFAUT. Le sol du site bouche aussi les jeux entre
+    tables, qui se superposent d'une rangee a l'autre — elles ont toutes la
+    meme phase — et font paraitre les panneaux translucides : 39 % des pixels
+    rendus a Gannay avaient un alpha entre 0,05 et 0,95. Sur une vue rasante a
+    travers plusieurs rangees, le retirer rouvre ce defaut. On le decide donc
+    vue par vue, dans la pose.
+    """
+    return bool((pose or {}).get("sol_site", True))
+
+
 def materiaux_scene(pose, herbe, haie):
     """Materiaux de la scene : ce que la photo mesure, puis ce que la pose impose.
 
@@ -968,8 +988,9 @@ def exporter(num, sortie, pose=None, scn=None, dossier=None):
     sol = capteur_ombre(sol_rel)
     # ⚠️ LE SOL DU SITE NE DOIT PAS RECOUVRIR LES SURFACES DURES : coplanaires
     # et au meme z, elles se battent pour chaque pixel. Voir `decouper_sol`.
-    herbe = sol_du_site(scn, sol_abs,
-                        durs=OT._polygones_durs(scn, E0, N0, portee))
+    herbe = (sol_du_site(scn, sol_abs,
+                         durs=OT._polygones_durs(scn, E0, N0, portee))
+             if veut_sol_site(pose) else None)
     # UNE ECHELLE, PAS UN ORNEMENT. Voir `geometrie_moutons`.
     moutons = (geometrie_moutons(scn, sol_abs, E0, N0, dmax=portee,
                                  nombre=int(pose.get("moutons", 0)))

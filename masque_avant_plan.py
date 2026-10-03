@@ -72,7 +72,24 @@ def distance_mini(scene, hors=HORS_DISTANCE):
 
 
 def ligne_de_garde(pose, d_min):
-    """Ligne image sous laquelle tout est plus près que `d_min`."""
+    """Ligne image sous laquelle tout est plus près que `d_min`.
+
+    ⚠️⚠️ CETTE LIGNE SUPPOSE UN TERRAIN PLAT, et elle se trompe de ce que le
+    terrain n'est pas plat. Elle place le sol de `d_min` a
+    `horizon + f.h_oeil/d_min`, ce qui n'est vrai que si le sol y est a la meme
+    altitude que sous l'observateur.
+
+    Mesure du 03/10/2026, Saint-Aubin vue 4 : le terrain descend de 4 a 7 m
+    entre l'observateur et le parc. A 137 m, le sol se projette REELLEMENT a
+    y = 1320 ; la formule plate dit 1255. Soixante-cinq pixels d'ecart, et le
+    masque tranchait les tables en ligne droite — 86 % des pixels rendus
+    effaces, alors qu'ils etaient a 180-400 m et que rien ne passait devant.
+
+    Quand un rendu est disponible, `masque_sous_rendu` donne la meme certitude
+    SANS aucune hypothese de terrain : le pixel d'ouvrage le plus bas d'une
+    colonne EST le pied de l'ouvrage dans cette colonne. C'est la voie a
+    preferer ; celle-ci reste pour les cas ou l'on n'a pas encore rendu.
+    """
     return pose["horizon"] + pose["f_px"] * pose["hauteur_oeil"] / d_min
 
 
@@ -566,7 +583,7 @@ def masque(photo, pose, d_min, seuil=0.30, marge_laterale=0.30,
            remontee=110, opaques=(), seuil_opaque=0.40,
            exiger_vert=False, adouci=None, raideur=None,
            silhouettes=(), couleurs=None, fonds=(), seuil_fond=None,
-           arriere_plan=(), zone=None, verbose=True):
+           arriere_plan=(), zone=None, verbose=True, rendu=None):
     a = np.array(Image.open(photo).convert("RGB"))
     H, W = a.shape[:2]
     garde = ligne_de_garde(pose, d_min)
@@ -575,10 +592,22 @@ def masque(photo, pose, d_min, seuil=0.30, marge_laterale=0.30,
     m = np.zeros((H, W), float)
     # --- 1. sous la ligne de garde : certitude géométrique -----------------
     v0 = int(max(0, min(H - 1, math.floor(garde))))
-    m[v0:, :] = 1.0
-    if verbose:
-        print(f"  ligne de garde : v={garde:.0f} pour d_min={d_min:.0f} m "
-              f"({(H - v0) / H * 100:.0f} % de la hauteur d'image)")
+    if rendu is not None:
+        # ⚠️ LE RENDU VAUT MIEUX QUE LA FORMULE, et pour une raison de fond :
+        # il ne suppose pas le terrain plat. Voir `ligne_de_garde`.
+        m = np.maximum(m, masque_sous_rendu(rendu))
+        pied = garde_depuis_rendu(rendu)
+        if verbose:
+            vus = pied[~np.isnan(pied)]
+            print(f"  garde PAR COLONNE lue sur le rendu : pied de l'ouvrage de "
+                  f"v={vus.min():.0f} a v={vus.max():.0f} sur {len(vus)} colonnes "
+                  f"(la formule a terrain plat aurait dit v={garde:.0f})")
+    else:
+        m[v0:, :] = 1.0
+        if verbose:
+            print(f"  ligne de garde : v={garde:.0f} pour d_min={d_min:.0f} m "
+                  f"({(H - v0) / H * 100:.0f} % de la hauteur d'image) "
+                  f"— TERRAIN SUPPOSE PLAT, passer `rendu=` pour s'en passer")
 
     # --- 1 bis. masses declarees, classees par la COULEUR -------------------
     # C'est la voie à préférer quand la masse de premier plan ne fait pas

@@ -264,3 +264,48 @@ def test_un_gris_reste_gris():
     """Sans chroma a ecarter, il n'y a rien a faire — et surtout pas inventer."""
     import materiaux_proc as MP
     assert MP.saturer((120, 120, 120)) == pytest.approx((120, 120, 120))
+
+
+def test_la_ligne_de_garde_plate_peut_trancher_un_ouvrage_lointain():
+    """⚠️⚠️ `ligne_de_garde` SUPPOSE UN TERRAIN PLAT, et s'en ecarte d'autant.
+
+    Elle place le sol de `d_min` a `horizon + f.h_oeil/d_min`, ce qui n'est
+    vrai que si ce sol est a l'altitude de l'observateur. Mesure du 03/10/2026,
+    Saint-Aubin vue 4 : le terrain descend de 4 a 7 m entre l'oeil et le parc,
+    le sol a 137 m se projette REELLEMENT a y = 1320, et la formule dit 1255.
+
+    Soixante-cinq pixels, et le masque tranchait les tables sur une droite :
+    9 860 pixels de rendu survivants sur 70 350, alors que l'ouvrage est a
+    180-400 m et que rien ne passe devant.
+    """
+    pose = {"horizon": 1231.0, "f_px": 2043.0, "hauteur_oeil": 1.60}
+    plat = MA.ligne_de_garde(pose, 136.7)
+    assert plat == pytest.approx(1255.0, abs=1.0)
+    # le sol reel y est 4,35 m plus bas que sous l'observateur
+    vrai = pose["horizon"] + pose["f_px"] * (pose["hauteur_oeil"] + 4.35) / 136.7
+    assert vrai - plat > 60.0, (
+        "le cas de test ne reproduit plus l'ecart qu'il documente")
+
+
+def test_le_masque_prefere_la_garde_par_colonne_quand_un_rendu_existe(tmp_path):
+    """La meme certitude, SANS hypothese de terrain : le pied de l'ouvrage.
+
+    Un rendu ou l'ouvrage occupe une bande etroite doit laisser l'ouvrage
+    VISIBLE, quelle que soit la formule a terrain plat.
+    """
+    import numpy as np
+    from PIL import Image
+    H, W = 400, 300
+    r = np.zeros((H, W, 4), "uint8")
+    r[150:200, :, :3] = 90           # un ouvrage, bande v=150..199
+    r[150:200, :, 3] = 255
+    rendu = tmp_path / "rendu.png"
+    Image.fromarray(r).save(rendu)
+    photo = tmp_path / "photo.jpg"
+    Image.fromarray(np.full((H, W, 3), 120, "uint8")).save(photo)
+    pose = {"horizon": 100.0, "f_px": 1000.0, "hauteur_oeil": 1.6}
+    m = MA.masque(str(photo), pose, d_min=20.0, verbose=False, rendu=str(rendu))
+    assert m[175, 150] < 0.5, "l'ouvrage lui-meme est masque"
+    assert m[300, 150] > 0.5, "le sol sous l'ouvrage n'est pas masque"
+    # la formule plate aurait masque a partir de v=180, donc l'ouvrage
+    assert MA.ligne_de_garde(pose, 20.0) == pytest.approx(180.0, abs=1.0)

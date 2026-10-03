@@ -502,6 +502,28 @@ def grave(nom="grave", taille=0.050):
     bump = _n(nt, "ShaderNodeBump", Strength=0.45, Distance=taille * 0.55)
     nt.links.new(h.outputs["Value"], bump.inputs["Height"])
     nt.links.new(bump.outputs["Normal"], p.inputs["Normal"])
+
+    # ⚠️ UNE PISTE NE S'ARRETE PAS SUR UN TRAIT. Demande du chef de projet le
+    # 03/10/2026 : « un effet un peu fondu/estompe/transparent au niveau de la
+    # jonction piste-herbe ». C'est le reel — la grave s'epand, les touffes
+    # avancent — et c'est ce qui restait de « dalle posee » une fois le bord
+    # mis a onduler. On eteint donc la grave a l'approche du bord, et la PHOTO,
+    # qui porte la vraie herbe, reprend la main.
+    #
+    # ⚠️ L'ATTRIBUT DONNE LA TRANSPARENCE, PAS L'OPACITE. Un noeud Attribute
+    # rend ZERO quand l'attribut n'existe pas : avec cette convention, un
+    # maillage qui ne le porte pas sort pleinement opaque. Avec l'autre, il
+    # disparaitrait entierement — une scene ancienne rendrait une piste
+    # invisible sans que rien ne le signale.
+    at = _n(nt, "ShaderNodeAttribute", attribute_name="fondu")
+    fondu = _rampe(nt, at.outputs["Fac"], [(0.15, 0.0), (1.0, 1.0)])
+    trans = _n(nt, "ShaderNodeBsdfTransparent")
+    mel = _n(nt, "ShaderNodeMixShader")
+    nt.links.new(fondu, mel.inputs["Fac"])
+    nt.links.new(p.outputs["BSDF"], mel.inputs[1])
+    nt.links.new(trans.outputs["BSDF"], mel.inputs[2])
+    sortie = next(n for n in nt.nodes if n.type == "OUTPUT_MATERIAL")
+    nt.links.new(mel.outputs["Shader"], sortie.inputs["Surface"])
     return m
 
 

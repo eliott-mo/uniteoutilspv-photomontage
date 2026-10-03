@@ -118,6 +118,32 @@ def test_le_bord_ondule_vraiment():
     assert np.mean(d > 0.1) > 0.5, "l'ondulation ne touche qu'une poignee de sommets"
 
 
+def test_le_bord_ondule_sans_faire_de_dents_de_scie():
+    """⚠️ C'EST LA PENTE DU BORD QU'ON VOIT, PAS SON AMPLITUDE.
+
+    Une sinusoide d'amplitude A et de longueur d'onde L a une pente A.2.pi/L.
+    Le premier reglage — 0,45 m sur un pas de 2,2 m, plus une harmonique de
+    rang cinq — donnait 0,73, c'est-a-dire un bord montant a 36 deg : des dents
+    de scie, soulignees au rendu par l'ombre des quatre centimetres
+    d'epaisseur de la surface. L'amplitude etait pourtant tenue.
+
+    On mesure sur un DISQUE, qui n'a aucun angle a lui : toute cassure vient
+    alors de l'ondulation et d'elle seule.
+    """
+    from shapely.geometry import Point as P
+    disque = P(0, 0).buffer(40.0, quad_segs=64)
+    q = OT.bord_irregulier(disque, graine=4)
+    p = np.asarray(q.exterior.coords)[:-1]
+    v = np.roll(p, -1, 0) - p
+    v /= np.maximum(np.hypot(*v.T), 1e-9)[:, None]
+    ang = np.degrees(np.arccos(np.clip((v * np.roll(v, -1, 0)).sum(1), -1, 1)))
+    # le disque lui-meme casse de 360/256 = 1,4 deg par segment : on vise large
+    assert np.percentile(ang, 99) < 20.0, (
+        f"cassure au 99e centile : {np.percentile(ang, 99):.1f} deg — dents de scie")
+    assert OT.BORD_AMPLITUDE * 2 * math.pi / OT.BORD_PAS < 0.35, (
+        "la pente nominale du bord depasse 0,35 : il fera des pointes")
+
+
 def test_l_ondulation_ne_change_pas_la_surface():
     """Elle deplace le bord, elle ne cree ni ne detruit de la grave."""
     for forme in (_ruban_coude(), _boucle_avec_trou()):
@@ -224,3 +250,94 @@ def test_une_cote_reglementaire_n_est_pas_ondulee():
         f"une cote verifiee a l'instruction a ete deformee")
     assert len(aire[0].exterior.coords) == 5, "l'aire a ete reechantillonnee"
     assert len(piste[0].exterior.coords) > 100, "la piste n'a pas ondule"
+
+
+# ------------------------------------------- le fondu au contact de l'herbe
+class _ScnPisteSeule:
+    def __init__(self, pts):
+        self.tables = []
+        self.lignes = {"piste": [{"pts": pts, "fermee": True,
+                                  "couche": "piste_lourde_a_creer"}]}
+
+
+def _bloc_piste():
+    pts = [(0, 0), (200, 0), (200, 6), (0, 6)]
+    return OT.surfaces(_ScnPisteSeule(pts), lambda x, y: 0.0, 100.0, 3.0,
+                       400.0, verbose=False)
+
+
+def test_le_bord_porte_un_fondu_et_le_coeur_non():
+    """⚠️ « UN EFFET UN PEU FONDU/ESTOMPE AU NIVEAU DE LA JONCTION PISTE-HERBE »
+
+    Demande du chef de projet le 03/10/2026. Une piste ne s'arrete pas sur un
+    trait : la grave s'epand, les touffes avancent. On eteint donc la grave a
+    l'approche du bord et la photo, qui porte la vraie herbe, reprend la main.
+    """
+    b = _bloc_piste()
+    f = np.asarray(b["fondu"], float)
+    assert len(f) == len(b["v"]), "un fondu par sommet, ou rien"
+    assert f.min() == pytest.approx(0.0, abs=1e-6), "aucun sommet pleinement opaque"
+    assert f.max() == pytest.approx(1.0, abs=1e-6), "aucun sommet sur la rive"
+    assert 0.15 < (f > 0.98).mean() < 0.75, (
+        f"{(f > 0.98).mean():.0%} de la piste sur la rive : proportion invraisemblable")
+
+
+def test_le_fondu_est_une_transparence_et_non_une_opacite():
+    """⚠️⚠️ UN NOEUD ATTRIBUTE REND ZERO QUAND L'ATTRIBUT N'EXISTE PAS.
+
+    En stockant l'opacite, tout maillage qui ne porte pas l'attribut — une
+    scene exportee avant le 03/10/2026, un bloc fusionne — sortirait
+    ENTIEREMENT TRANSPARENT, c'est-a-dire une piste invisible, sans que rien ne
+    le signale. En stockant la transparence, l'absence vaut « opaque », donc le
+    comportement d'avant.
+
+    ⚠️ NE PAS MESURER CELA PAR UNE CORRELATION : la valeur est ECRETEE au-dela
+    de `FONDU_BORD`, donc la relation est un plateau et non une droite. Un
+    coefficient de Pearson y tombe a -0,65 sur une geometrie pourtant juste, et
+    ne dit rien. On interroge la fonction la ou la convention se decide.
+    """
+    from shapely.geometry import Polygon
+    carre = Polygon([(0, 0), (20, 0), (20, 20), (0, 20)])
+    sur_le_bord = [[0.0, 10.0, 0.0], [20.0, 5.0, 0.0]]
+    au_milieu = [[10.0, 10.0, 0.0], [5.0, 5.0, 0.0]]
+    f_bord = OT._distance_au_bord(carre, sur_le_bord)
+    f_coeur = OT._distance_au_bord(carre, au_milieu)
+    assert all(x == pytest.approx(1.0) for x in f_bord), (
+        f"sur la rive, le fondu vaut {f_bord} au lieu de 1 : convention inversee, "
+        f"et tout maillage sans l'attribut rendrait une piste invisible")
+    assert all(x == pytest.approx(0.0) for x in f_coeur), (
+        f"au coeur, le fondu vaut {f_coeur} au lieu de 0")
+    # a mi-chemin, une valeur intermediaire : c'est bien un degrade
+    mi = OT._distance_au_bord(carre, [[OT.FONDU_BORD / 2.0, 10.0, 0.0]])[0]
+    assert 0.3 < mi < 0.7, f"a mi-rive, fondu {mi} : la transition n'est pas lineaire"
+
+
+def test_le_decoupage_coeur_rive_cree_les_sommets_qui_manquaient():
+    """⚠️ UNE TRIANGULATION CONTRAINTE N'A PAS DE SOMMET INTERIEUR.
+
+    Sur un ruban de cinq metres, elle n'emploie que les sommets du contour :
+    TOUS sont a distance nulle du bord. Mesure du 03/10/2026 : 3 240 sommets,
+    tous a zero, donc aucun fondu possible. Il faut decouper la surface en un
+    coeur et une bande de rive pour qu'existent des sommets interieurs.
+    """
+    b = _bloc_piste()
+    f = np.asarray(b["fondu"], float)
+    assert (f < 0.02).sum() > 0, (
+        "aucun sommet loin du bord : le decoupage coeur/rive n'a pas eu lieu")
+
+
+def test_une_piste_trop_etroite_pour_un_coeur_reste_entiere():
+    """Deux fois 45 cm de rive sur une voie de 80 cm : il n'y a plus de coeur.
+
+    La surface ne doit pas disparaitre pour autant — mieux vaut une piste
+    entierement estompee qu'une piste absente.
+    """
+    b = OT.surfaces(_ScnPisteSeule([(0, 0), (120, 0), (120, 0.8), (0, 0.8)]),
+                    lambda x, y: 0.0, 60.0, 0.4, 400.0, verbose=False)
+    assert b and b["f"], "la piste etroite a disparu"
+    assert len(b["fondu"]) == len(b["v"])
+
+
+def test_la_largeur_du_fondu_est_nommee():
+    assert 0.2 <= OT.FONDU_BORD <= 1.0, (
+        f"{OT.FONDU_BORD} m : hors du domaine d'une frange herbe/grave")

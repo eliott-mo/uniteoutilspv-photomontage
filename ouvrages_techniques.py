@@ -667,7 +667,22 @@ def _polygones_durs(scn, E0, N0, dmax):
 #: 03/10/2026, le bord serpente de trente a cinquante centimetres et l'herbe
 #: mord dessus. Un buffer de shapely donne une droite parfaite, et c'est elle
 #: qui fait lire la grave comme une DALLE POSEE sur la photo.
-BORD_AMPLITUDE, BORD_PAS = 0.45, 2.2
+#: ⚠️ LE PAS COMMANDE LA PENTE DU BORD, ET C'EST ELLE QU'ON VOIT. Une sinusoide
+#: d'amplitude A et de longueur d'onde L a une pente A.2.pi/L. A 0,45 m sur
+#: 2,2 m elle vaut 0,73 — le bord monte a 36 deg et sort en DENTS DE SCIE, que
+#: les 4 cm d'epaisseur de la surface soulignent d'une ombre a 13 deg de
+#: soleil. Un bord de piste reel serpente sur des dizaines de metres : a 0,35 m
+#: sur 9 m la pente tombe a 0,24, et l'oeil lit une ondulation.
+BORD_AMPLITUDE, BORD_PAS = 0.35, 9.0
+
+#: Largeur du fondu au bord d'une surface dure, en metres. ⚠️ UNE PISTE NE
+#: S'ARRETE PAS SUR UN TRAIT. Demande du chef de projet le 03/10/2026 : « est-ce
+#: qu'on ne pourrait pas avoir un effet un peu fondu/estompe/transparent au
+#: niveau de la jonction piste-herbe ? ». C'est le reel : la grave s'epand, les
+#: touffes avancent, et sur quarante centimetres on ne sait plus dire ou l'une
+#: s'arrete. On rend donc la grave progressivement TRANSPARENTE a l'approche du
+#: bord, et c'est la photo — qui porte la vraie herbe — qui reprend la main.
+FONDU_BORD = 0.45
 
 #: ⚠️ SEULE LA PISTE ONDULE. Une aire d'aspiration fait 8 x 4 m parce que le
 #: SDIS l'exige, une plateforme de poste a la surface portee au plan : ces
@@ -707,9 +722,14 @@ def _onduler(coords, amplitude, pas, graine):
     rng = np.random.default_rng(graine)
     k = max(int(round(L / pas)), 3)
     f = np.zeros(m)
-    for h, poids in ((k, 1.0), (2 * k, 0.45), (5 * k, 0.22)):
+    # ⚠️ PAS D'HARMONIQUE COURTE : ELLE FAIT DES DENTS DE SCIE. Un cinquieme
+    # rang sur un pas de 2,2 m oscille tous les 44 cm, pour une amplitude de
+    # 45 cm : le bord sort en pointes, avec une arete franche que les 4 cm
+    # d'epaisseur de la surface soulignent d'une ombre a 13 deg de soleil. Deux
+    # rangs suffisent a eviter la sinusoide pure sans faire de pics.
+    for h, poids in ((k, 1.0), (2 * k, 0.40)):
         f += poids * np.sin(2 * np.pi * h * s / L + rng.uniform(0, 2 * np.pi))
-    f *= amplitude / 1.67                        # somme des poids
+    f *= amplitude / 1.40                        # somme des poids
     # normale sortante : perpendiculaire a la tangente, anneau en sens direct
     t = np.roll(p, -1, axis=0) - np.roll(p, 1, axis=0)
     t /= np.maximum(np.hypot(t[:, 0], t[:, 1]), 1e-9)[:, None]
@@ -810,6 +830,29 @@ def trianguler_surface(u):
     return [t for t in _trianguler(u) if u.contains(t.centroid)]
 
 
+def _distance_au_bord(u, sommets):
+    """Distance de chaque sommet au bord de la surface, bornee a `FONDU_BORD`.
+
+    ⚠️ LA CONVENTION EST INVERSEE A DESSEIN : on rend 1 SUR LE BORD et 0 des
+    qu'on est a l'interieur d'au moins `FONDU_BORD`. C'est la part de
+    TRANSPARENCE, et non l'opacite, parce qu'un noeud Attribute de Blender rend
+    ZERO quand l'attribut n'existe pas. Avec cette convention, une scene
+    ancienne — ou tout maillage qui ne porte pas l'attribut — sort pleinement
+    opaque. Avec l'autre, elle disparaitrait entierement.
+
+    ⚠️ LE BORD COMPREND LES TROUS. L'interieur d'une boucle de piste est le
+    site : la grave doit s'y estomper exactement comme sur sa rive exterieure.
+    `boundary` d'un polygone shapely rend bien tous ses anneaux.
+    """
+    import shapely
+
+    if not sommets:
+        return []
+    xy = np.asarray(sommets, float)[:, :2]
+    d = shapely.distance(shapely.points(xy), u.boundary)
+    return (1.0 - np.clip(d / FONDU_BORD, 0.0, 1.0)).round(4).tolist()
+
+
 def surfaces(scn, sol_abs, E0, N0, dmax=400.0, verbose=True):
     """Les surfaces dures du plan, UNIES puis maillees. Rend un bloc, ou None.
 
@@ -825,13 +868,23 @@ def surfaces(scn, sol_abs, E0, N0, dmax=400.0, verbose=True):
     if not parts:
         return None
     u = boucher_brechettes(unary_union(parts))
+    # ⚠️ UNE TRIANGULATION CONTRAINTE N'A PAS DE SOMMET INTERIEUR. Sur un ruban
+    # de cinq metres, elle n'emploie que les sommets du contour : TOUS sont a
+    # distance nulle du bord, et aucun ne peut porter la valeur qui eteint la
+    # grave. On decoupe donc la surface en un COEUR et une BANDE DE RIVE large
+    # de `FONDU_BORD` ; la bande, elle, a deux anneaux — l'exterieur a zero,
+    # l'interieur a un — et c'est entre eux que le fondu se joue.
+    coeur = u.buffer(-FONDU_BORD)
+    morceaux = [g for g in (coeur, u.difference(coeur))
+                if not g.is_empty and g.area > 1e-9]
     bloc = {"v": [], "f": []}
-    for tri in trianguler_surface(u):
+    for tri in [t for m in morceaux for t in trianguler_surface(m)]:
         n0 = len(bloc["v"])
         for x, y in list(tri.exterior.coords)[:3]:
             bloc["v"].append([float(x), float(y),
                               sol_abs(x, y) + EPAISSEUR_SURFACE])
         bloc["f"].append([n0, n0 + 1, n0 + 2])
+    bloc["fondu"] = _distance_au_bord(u, bloc["v"])
     if verbose:
         brut = sum(p.area for p in parts)
         print(f"  surfaces dures : {len(parts)} polygones du plan, "
@@ -867,6 +920,11 @@ def ouvrages(scn, sol_abs, E0, N0, parametres=None, dmax=400.0, verbose=True):
             return
         cible = blocs.setdefault(cle, {"v": [], "f": []})
         n0 = len(cible["v"])
+        # ⚠️ L'ATTRIBUT DE BORD EST PAR SOMMET : il doit suivre toute fusion,
+        # sinon il se desynchronise du maillage et le fondu se pose n'importe
+        # ou. Ce qu'on ajoute ici n'est pas une rive de piste : pleine opacite.
+        if "fondu" in cible:
+            cible["fondu"] += [0.0] * len(part["v"])
         cible["v"] += part["v"]
         cible["f"] += [[i + n0 for i in f] for f in part["f"]]
         if "uv" in part:

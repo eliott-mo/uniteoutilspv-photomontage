@@ -71,16 +71,25 @@ def test_la_grave_est_chaude_et_non_grise():
         assert c[0] > c[2], f"caillou {c} plus bleu que rouge"
 
 
-def test_les_fines_recouvrent_largement_les_cailloux():
-    """⚠️ C'EST LE REGLAGE QUI DECIDE SI LA PISTE SCINTILLE.
+def test_les_fines_voilent_le_granulat_sans_le_noyer():
+    """⚠️ LE REGLAGE QUI ARBITRE ENTRE DEUX DEFAUTS OPPOSES.
 
-    Le grain de 32 mm fait 0,27 px a la distance mediane de la piste sur
-    Saint-Aubin : il n'arrive jamais comme un caillou, seulement comme du bruit
-    sous-pixel a fort contraste. Les fines doivent donc le noyer largement,
-    faute de quoi on rend un beton desactive.
+    Trop bas, le granulat scintille : a la distance MEDIANE de la piste de
+    Saint-Aubin — 121 m — un caillou de 42 mm couvre 0,35 px, et un contraste
+    fort entre cellules ne rend pas des cailloux mais du bruit sous-pixel.
+
+    Trop haut, les fines noient tout et la surface se lit comme un SABLE : « on
+    cherche vraiment a representer une piste en GNT » — le chef de projet,
+    03/10/2026, photo de GNT 0/31,5 a l'appui, ou les cailloux se distinguent
+    un a un. Pose a 0,50, le voile effacait precisement ce qui fait une GNT.
+
+    Le premier plan tranche : la piste court de 3 a 290 m et l'essentiel de
+    l'image est en deca de 40 m, ou un caillou fait 1 a 14 px. On regle donc
+    pour le premier plan, et on compte sur la faible amplitude de la palette
+    centrale pour tenir le lointain.
     """
-    assert 0.45 <= MP.VOILE_FINES <= 0.80, (
-        f"voile de fines {MP.VOILE_FINES} : hors du domaine d'une piste compactee")
+    assert 0.25 <= MP.VOILE_FINES <= 0.55, (
+        f"voile de fines {MP.VOILE_FINES} : hors du domaine d'une GNT compactee")
 
 
 def test_les_echelles_rendues_sont_celles_qui_se_voient():

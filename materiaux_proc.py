@@ -345,32 +345,36 @@ def beton_peint(nom="beton", base=None, hauteur=3.0, pas_joint=1.20,
 #: reelle est une matrice claire presque uniforme, ou se detachent de RARES
 #: cailloux sombres et quelques eclats francs. Les positions comptent donc
 #: autant que les couleurs : 14 % de sombres, 46 % de matrice, le reste entre.
-PALETTE_GRAVE = [(0.00, (108, 101, 89)), (0.14, (150, 142, 126)),
-                 (0.34, (178, 170, 152)), (0.80, (184, 176, 158)),
-                 (1.00, (214, 206, 186))]
+PALETTE_GRAVE = [(0.00, (116, 100, 80)), (0.14, (152, 133, 106)),
+                 (0.34, (180, 159, 127)), (0.80, (188, 167, 135)),
+                 (1.00, (216, 195, 160))]
 
 #: Palette fine, melangee a la precedente : les petits elements entre les gros.
-PALETTE_GRAVE_FINE = [(0.10, (146, 139, 123)), (0.90, (196, 189, 170))]
+PALETTE_GRAVE_FINE = [(0.10, (140, 122, 98)), (0.90, (198, 178, 146))]
 
 #: Poussiere de concassage dans les creux. Elle BLANCHIT la piste — c'est elle
 #: qu'on voit de loin, et c'est ce qui distingue une grave d'un enrobe.
-POUSSIERE_GRAVE = (190, 182, 162)
+POUSSIERE_GRAVE = (196, 176, 144)
 
 #: Zones tassees et un peu humides, plus sombres que la moyenne. ⚠️ SANS ELLES
 #: LA PISTE EST UN APLAT : une variation qui ne fait qu'eclaircir laisse une
 #: dalle uniforme, ce qu'a montre la v6 en plein premier plan.
-GRAVE_TASSEE = (150, 142, 126)
+GRAVE_TASSEE = (152, 134, 108)
 
 #: Plaques de fines seches, la ou les engins ont laisse de la poudre. C'est le
 #: ton le plus clair de la piste, celui des passages de roues sur les vues
 #: aeriennes de reference.
-POUSSIERE_CLAIRE = (198, 190, 170)
+POUSSIERE_CLAIRE = (210, 191, 160)
 
 #: Part des cailloux recouverte par les fines. ⚠️ C'EST LE REGLAGE QUI DECIDE
 #: SI LA PISTE SCINTILLE. A 0 on rend la roche nue — un beton desactive ; a
 #: 0,6 on rend une piste compactee, dont le contraste local est faible et qui
 #: se lit d'un bloc.
-VOILE_FINES = 0.50
+#: ⚠️ RELEVE A 0,34 LE 03/10/2026 : « l'aspect me parait encore tres fin, on
+#: cherche vraiment a representer une piste en GNT ». A 0,50 les fines noyaient
+#: le granulat et la surface se lisait comme un sable. Une GNT 0/31,5 montre ses
+#: cailloux — c'est tout ce qui la distingue d'un sable de carriere.
+VOILE_FINES = 0.34
 
 #: Les deux echelles qui se voient reellement, en metres : le passage d'engins
 #: et le fond de plateforme. ⚠️ PAS LE GRANULAT — voir `grave`.
@@ -382,7 +386,7 @@ ECHELLE_PASSAGE, ECHELLE_FOND = 2.6, 11.0
 ECHELLE_CALIBRE = 0.55
 
 
-def grave(nom="grave", taille=0.050):
+def grave(nom="grave", taille=0.042):
     """Piste en grave compactee : claire, chaude, et LISSE a distance.
 
     ⚠️ LE GRAIN EST SOUS LE PIXEL, ET C'EST LUI QUI FAISAIT « BETON DESACTIVE ».
@@ -499,7 +503,7 @@ def grave(nom="grave", taille=0.050):
     # PREMIER PLAN devenait du beton lisse — a trois metres un caillou fait
     # 11 px et son ombre doit se voir. 0,45 tient les deux bouts : le relief
     # ne porte pas de couleur, donc il ne rallume pas le scintillement.
-    bump = _n(nt, "ShaderNodeBump", Strength=0.45, Distance=taille * 0.55)
+    bump = _n(nt, "ShaderNodeBump", Strength=0.58, Distance=taille * 0.55)
     nt.links.new(h.outputs["Value"], bump.inputs["Height"])
     nt.links.new(bump.outputs["Normal"], p.inputs["Normal"])
 

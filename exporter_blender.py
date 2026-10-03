@@ -744,6 +744,14 @@ MOUTON_L, MOUTON_H, MOUTON_l = 1.25, 0.78, 0.40
 #: Ecart minimal entre deux betes, et retrait du bord de l'enceinte.
 MOUTON_ECART, MOUTON_RETRAIT = 3.0, 4.0
 
+#: Distance, en metres, a laquelle une position vaut moitie moins qu'au pied de
+#: l'objectif. ⚠️ UN TIRAGE UNIFORME SUR UNE GRANDE PATURE NE MET RIEN AU
+#: PREMIER PLAN. Sur Saint-Aubin la pature libre monte a 1,4 m de l'oeil, et la
+#: bete la plus proche est sortie a 43 m — par pur hasard de surface. Or une
+#: bete lointaine ne remplit plus son office : elle est la pour DONNER
+#: L'ECHELLE des tables, et a cinq pixels elle ne la donne plus.
+BIAIS_PROXIMITE = 40.0
+
 #: Part des betes qui relevent la tete. Un troupeau entier tete baissee fait
 #: decor ; un tiers de tetes hautes suffit a le rendre vivant.
 MOUTON_PART_TETE_HAUTE = 0.35
@@ -833,6 +841,10 @@ def geometrie_moutons(scn, sol_abs, E0, N0, dmax=400.0, nombre=14, graine=19,
         if math.hypot(p.x - E0, p.y - N0) > dmax:
             continue
         if any(math.hypot(p.x - q[0], p.y - q[1]) < MOUTON_ECART for q in poses):
+            continue
+        # on prefere le premier plan, sans y entasser tout le troupeau
+        dist = math.hypot(p.x - E0, p.y - N0)
+        if rng.random() > 1.0 / (1.0 + (dist / BIAIS_PROXIMITE) ** 2):
             continue
         poses.append((p.x, p.y, bool(rng.random() > MOUTON_PART_TETE_HAUTE),
                       rng.uniform(0, 2 * math.pi)))

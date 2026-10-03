@@ -121,7 +121,12 @@ def champ(P, broute=True):
     d = _ellipsoide(P, (-0.02, 0.0, 0.565), (0.44, 0.183, 0.200))
     d = _smin(d, _ellipsoide(P, (0.26, 0.0, 0.570), (0.21, 0.172, 0.188)),
               CONGE_MASSES)
-    d = _smin(d, _ellipsoide(P, (-0.34, 0.0, 0.585), (0.19, 0.175, 0.190)),
+    # ⚠️ LE CORPS S'ARRETE AU NIVEAU DES PATTES ARRIERE. « Il a notamment un
+    # arriere-train beaucoup trop gros » — le chef de projet, 03/10/2026, photo
+    # de reference a l'appui. La croupe debordait de 26 cm DERRIERE les pattes,
+    # ce qui donne une bete assise. Sur une brebis, le bord arriere du tronc
+    # tombe juste derriere le gigot, et la croupe plonge vers la queue.
+    d = _smin(d, _ellipsoide(P, (-0.31, 0.0, 0.558), (0.155, 0.168, 0.172)),
               CONGE_MASSES)
     # --- encolure : elle sort du poitrail et porte la tete. Conge plus serre,
     # sans quoi la bete n'a plus de cou.
@@ -135,11 +140,11 @@ def champ(P, broute=True):
         d = _smin(d, _ellipsoide(P, (ox - 0.02, sg * 0.115, oz + 0.025),
                                  (0.042, 0.075, 0.022)), CONGE_OREILLES)
     # --- pattes : quatre fuseaux, conge serre pour qu'elles restent des pattes
-    for du, dv in ((0.24, 0.105), (0.24, -0.105), (-0.27, 0.112), (-0.27, -0.112)):
+    for du, dv in ((0.24, 0.105), (0.24, -0.105), (-0.35, 0.110), (-0.35, -0.110)):
         d = _smin(d, _capsule(P, (du, dv, 0.0), (du * 0.92, dv * 0.86, 0.46),
                               0.029, 0.062), CONGE_PATTES)
     # --- queue : courte et tombante, comme une brebis ecourtee
-    d = _smin(d, _capsule(P, (-0.49, 0.0, 0.60), (-0.54, 0.0, 0.47), 0.045, 0.028),
+    d = _smin(d, _capsule(P, (-0.44, 0.0, 0.60), (-0.49, 0.0, 0.47), 0.040, 0.025),
               CONGE_COL)
     return d
 

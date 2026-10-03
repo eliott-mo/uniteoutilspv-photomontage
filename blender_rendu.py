@@ -357,11 +357,15 @@ def materiaux(reglages=None):
         # et 185 une fois rendue ; son albedo est celui d'une laine grasse et
         # poussiereuse, pas d'un pull lave.
         "laine": _mat("laine", (155, 148, 134), 0.93, 0.0),
-        # ⚠️ LE SIGNE LE PLUS FORT A QUINZE PIXELS. Une brebis rustique a la
-        # face et les pattes sombres sur une toison creme ; c'est ce contraste
-        # qui la fait lire comme un mouton et non comme un caillou clair. Voir
-        # `exporter_blender._mouton`.
-        "tete_mouton": _mat("tete_mouton", (85, 72, 62), 0.88, 0.0),
+        # ⚠️ FACE ET PATTES CLAIRES, PAS SOMBRES. Elles ont d'abord ete faites
+        # brun fonce, au motif qu'un contraste tete/corps est le signe le plus
+        # fort a quinze pixels. C'est vrai des races a tete noire ; ce n'est pas
+        # la race du projet. La photo de reference du chef de projet, le
+        # 03/10/2026, montre une brebis ENTIEREMENT CREME, face et pattes
+        # blanches, un peu plus propres que la toison. On garde donc un ecart,
+        # mais dans l'autre sens : le poil ras est plus clair et plus lisse que
+        # la laine, qui est grasse et poussiereuse.
+        "tete_mouton": _mat("tete_mouton", (182, 174, 158), 0.72, 0.0),
         "sol_ombre": _mat("sol_ombre", (120, 130, 95), 0.95, 0.0),
     }
 

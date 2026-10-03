@@ -35,7 +35,21 @@ HERE = Path(__file__).resolve().parent
 DOSSIER = HERE / "exemples" / "sarnois-B" / "reportage-BE"
 
 PAS_SOL = 6.0                 # m, maille du capteur d'ombre
-RAYON_SOL = 260.0             # m, portee du capteur d'ombre autour de la camera
+#: ⚠️ PLANCHER, PAS PLAFOND. Ce rayon etait un PLAFOND code en dur, et il
+#: tronquait le capteur d'ombre a 260 m quand les ouvrages vont plus loin.
+#: Mesure du 03/10/2026, Saint-Aubin vue 4 : les modules s'etendent de 152 a
+#: 384 m, le capteur s'arretait a 268 m, et LA OU IL S'ARRETE LES DOS DE
+#: MODULES CESSENT DE VOIR LE TERRAIN et s'eclaircissent d'un coup. La
+#: correlation est parfaite :
+#:
+#:     part des modules au-dela du capteur :  95%  81%  65%  42%   5%   0%
+#:     clarte rendue                       :  173  131   86   83   78   75
+#:
+#: Le chef de projet a vu « grosse diff de couleur entre les panneaux du fond
+#: et les autres » : c'etait le contour du capteur d'ombre, dessine en clair en
+#: travers du parc. Meme faute que les portees codees en dur que `portee_scene`
+#: a corrigees — ce qui est rendu doit l'etre EN ENTIER, capteur compris.
+RAYON_SOL = 260.0             # m, rayon MINIMAL du capteur d'ombre
 
 
 def _quad(v, a, b, c, d):
@@ -983,7 +997,8 @@ def exporter(num, sortie, pose=None, scn=None, dossier=None):
                                              dmax=portee, f_px=pose.get("f_px"))
     bois, grillage = geometrie_cloture(scn, sol_abs, E0, N0, dmax=portee,
                                        ouvertures=ouvertures)
-    sol = capteur_ombre(sol_rel)
+    # ⚠️ LE CAPTEUR D'OMBRE DOIT COUVRIR TOUT CE QUI EST RENDU. Voir RAYON_SOL.
+    sol = capteur_ombre(sol_rel, rayon=max(RAYON_SOL, portee))
     # ⚠️ LE SOL DU SITE NE DOIT PAS RECOUVRIR LES SURFACES DURES : coplanaires
     # et au meme z, elles se battent pour chaque pixel. Voir `decouper_sol`.
     herbe = (sol_du_site(scn, sol_abs,

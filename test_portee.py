@@ -94,3 +94,40 @@ def test_le_sol_de_pature_peut_etre_laisse_a_la_photo():
     assert EB.veut_sol_site({}) is True, "sans rien dire, on garde le sol"
     assert EB.veut_sol_site({"sol_site": False}) is False
     assert EB.veut_sol_site({"sol_site": True}) is True
+
+
+def test_le_capteur_d_ombre_couvre_tout_ce_qui_est_rendu():
+    """⚠️⚠️ LA OU LE CAPTEUR S'ARRETE, LES OMBRES ET L'OCCULTATION S'ARRETENT.
+
+    `RAYON_SOL` etait un PLAFOND code en dur a 260 m. Sur la vue 4 de
+    Saint-Aubin, les modules s'etendent de 152 a 384 m : au-dela de 268 m leurs
+    DOS cessaient de voir le terrain et s'eclaircissaient d'un coup. La
+    correlation entre la clarte rendue et la part de modules hors capteur est
+    parfaite :
+
+        part au-dela du capteur :  95%  81%  65%  42%   5%   0%
+        clarte rendue           :  173  131   86   83   78   75
+
+    Le contour du capteur se dessinait donc en clair EN TRAVERS DU PARC, et le
+    chef de projet l'a vu comme « une grosse difference de couleur entre les
+    panneaux du fond et les autres ».
+
+    C'est la meme faute que les portees codees en dur corrigees par
+    `portee_scene` : ce qui est rendu doit l'etre EN ENTIER.
+    """
+    import exporter_blender as EB
+    rayon = max(EB.RAYON_SOL, 384.0)
+    sol = EB.capteur_ombre(lambda x, y: 0.0, rayon=rayon, pas=20.0)
+    v = np.asarray(sol["v"], float)
+    porte = float(np.hypot(v[:, 0], v[:, 1]).max())
+    assert porte >= 384.0 - 20.0, (
+        f"le capteur porte a {porte:.0f} m pour des ouvrages a 384 m")
+
+
+def test_le_rayon_du_capteur_est_un_plancher_et_non_un_plafond():
+    import exporter_blender as EB
+    assert max(EB.RAYON_SOL, 500.0) == 500.0, "RAYON_SOL est encore un plafond"
+    petit = EB.capteur_ombre(lambda x, y: 0.0, rayon=max(EB.RAYON_SOL, 100.0), pas=20.0)
+    v = np.asarray(petit["v"], float)
+    assert np.hypot(v[:, 0], v[:, 1]).max() >= EB.RAYON_SOL - 20.0, (
+        "une scene proche ne doit pas retrecir le capteur sous son plancher")

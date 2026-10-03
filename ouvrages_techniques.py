@@ -792,7 +792,19 @@ FONDU_BORD = 0.45
 #: perspective. Le fondu doit donc s'elargir avec la distance pour garder une
 #: douceur constante a l'oeil : pres de l'objectif il vaut 45 cm, a 200 m il en
 #: vaut cinq metres.
-FONDU_PIXELS = 26.0
+#: ⚠️ DESACTIVE. L'elargissement du fondu avec la distance a ete essaye le
+#: 03/10/2026 pour adoucir le BOUT de piste, et il a efface la piste LOINTAINE
+#: TOUT ENTIERE : plafonne a 1,9 m de part et d'autre d'une voie de 5 m, il ne
+#: laissait qu'un metre d'axe opaque, et les sommets a 166 et 203 m sortaient a
+#: `fondu = 1,00`, c'est-a-dire invisibles. Le chef de projet l'a vu
+#: immediatement : « je ne parlais pas de le faire lateralement, on avait
+#: trouve la bonne largeur et le petit degrade etait satisfaisant ».
+#:
+#: Le fondu reste donc ce qu'il etait : une frange physique de 45 cm, qui dit
+#: que la grave s'epand et que l'herbe avance. Le bout de piste, lui, n'a pas
+#: besoin d'etre adouci : il faut que la piste ALLE JUSQU'AU BOUT, ce qui est
+#: une question de geometrie et non de transparence.
+FONDU_PIXELS = 0.0
 
 #: Part de la demi-largeur de voie que le fondu peut occuper. ⚠️ AU-DELA, LA
 #: PISTE LOINTAINE DISPARAIT AU LIEU DE S'ADOUCIR : a 200 m, une frange reglee
@@ -964,6 +976,28 @@ def trianguler_surface(u):
     return [t for t in _trianguler(u) if u.contains(t.centroid)]
 
 
+def largeur_fondu_max(u, dmax=None, f_px=None):
+    """Largeur maximale que le fondu peut atteindre sur cette surface.
+
+    ⚠️⚠️ C'EST LA SEULE SOURCE DE VERITE, ET ELLE SERT DEUX FOIS : a eroder le
+    coeur, et a plafonner le degrade. Les laisser diverger est une faute
+    silencieuse — le maillage interpole LINEAIREMENT entre ses sommets, donc
+    une bande de rive plus large que le fondu etale le degrade sur toute la
+    bande au lieu de la seule frange voulue.
+
+    Mesure du 03/10/2026 : apres avoir ramene le fondu a 45 cm, l'erosion est
+    restee a 1,91 m. Sur une voie de cinq metres, 3,8 m se retrouvaient dans la
+    rampe et la piste lointaine rendait un alpha moyen de 9 sur 255 — elle
+    disparaissait, alors meme que ses sommets portaient `fondu = 0`.
+    """
+    large = FONDU_BORD
+    if f_px and FONDU_PIXELS and dmax:
+        demi = max(u.area / u.boundary.length, FONDU_BORD)
+        large = max(large, min(FONDU_PIXELS * dmax / float(f_px),
+                               PART_FONDUE * demi))
+    return large
+
+
 def _distance_au_bord(u, sommets, oeil=None, f_px=None):
     """Distance de chaque sommet au bord de la surface, bornee a `FONDU_BORD`.
 
@@ -991,16 +1025,12 @@ def _distance_au_bord(u, sommets, oeil=None, f_px=None):
     xy = np.asarray(sommets, float)[:, :2]
     d = shapely.distance(shapely.points(xy), u.boundary)
     large = np.full(len(xy), FONDU_BORD)
-    if oeil is not None and f_px:
+    if oeil is not None and f_px and FONDU_PIXELS:
+        # ⚠️ PLAFONNE PAR LA PLACE DISPONIBLE : une frange de cinq metres sur
+        # une voie de cinq metres rend la piste translucide de bord a bord.
+        # ⚠️ `aire/perimetre` EST LA DEMI-LARGEUR, `2.aire/perimetre` la
+        # largeur : les confondre double le plafond.
         dist = np.hypot(xy[:, 0] - oeil[0], xy[:, 1] - oeil[1])
-        # ⚠️ ET LE FONDU NE PEUT PAS DEPASSER LA PLACE DISPONIBLE. Une frange
-        # de cinq metres sur une voie de cinq metres rend la piste lointaine
-        # ENTIEREMENT translucide : elle disparait au lieu de s'adoucir. Le
-        # plafond est la demi-largeur de la voie, moins une marge pour que son
-        # axe reste franchement opaque.
-        # ⚠️ `aire/perimetre` EST LA DEMI-LARGEUR, et `2.aire/perimetre` la
-        # largeur : les confondre double le plafond et la piste lointaine ne
-        # redevient jamais opaque en son axe.
         demi = max(u.area / u.boundary.length, FONDU_BORD)
         large = np.minimum(np.maximum(large, FONDU_PIXELS * dist / float(f_px)),
                            PART_FONDUE * demi)
@@ -1028,10 +1058,11 @@ def surfaces(scn, sol_abs, E0, N0, dmax=400.0, verbose=True, f_px=None):
     # grave. On decoupe donc la surface en un COEUR et une BANDE DE RIVE large
     # de `FONDU_BORD` ; la bande, elle, a deux anneaux — l'exterieur a zero,
     # l'interieur a un — et c'est entre eux que le fondu se joue.
-    # ⚠️ LA BANDE DE RIVE DOIT COUVRIR TOUT LE FONDU, qui s'elargit avec la
-    # distance : erodee de 45 cm alors que le fondu en vaut deux a cent metres,
-    # elle ne porterait le degrade que sur sa premiere moitie.
-    coeur = u.buffer(-max(FONDU_BORD, PART_FONDUE * u.area / u.boundary.length))
+    # ⚠️⚠️ LA BANDE DE RIVE DOIT VALOIR EXACTEMENT LE FONDU, ni plus ni moins.
+    # Plus etroite, elle tronque le degrade ; PLUS LARGE, elle l'etale sur
+    # toute sa largeur, puisque le maillage interpole lineairement entre ses
+    # sommets. Voir `largeur_fondu_max`.
+    coeur = u.buffer(-largeur_fondu_max(u, dmax, f_px))
     morceaux = [g for g in (coeur, u.difference(coeur))
                 if not g.is_empty and g.area > 1e-9]
     bloc = {"v": [], "f": []}

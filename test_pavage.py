@@ -431,3 +431,34 @@ def test_le_bord_n_ondule_plus_par_defaut():
     u = _ruban_coude()
     assert OT.bord_irregulier(u).equals(u) or \
         OT.bord_irregulier(u).symmetric_difference(u).area < 1e-6 * u.area
+
+
+def test_le_fondu_ne_mange_jamais_la_piste():
+    """⚠️⚠️ UN FONDU QUI S'ELARGIT AVEC LA DISTANCE EFFACE LA PISTE LOINTAINE.
+
+    Essaye le 03/10/2026 pour adoucir le BOUT de piste, il a efface tout le
+    tiers lointain : plafonne a 1,9 m de part et d'autre d'une voie de 5 m, il
+    ne laissait qu'un metre d'axe opaque. Mesure sur la grave rendue seule :
+
+        y = 1290   alpha max 222   pixels opaques :   0
+        y = 1300   alpha max 254   pixels opaques :  28  (sur 1574 de large)
+
+    Le chef de projet l'a vu aussitot : « je ne parlais pas de le faire
+    lateralement, on avait trouve la bonne largeur et le petit degrade etait
+    satisfaisant ». Le fondu dit que la grave s'epand et que l'herbe avance ;
+    il ne doit JAMAIS dire que la piste n'est pas la.
+
+    Le garde-fou : quelle que soit la distance, l'axe de la voie reste opaque.
+    """
+    b = _bloc_piste()
+    f = np.asarray(b["fondu"], float)
+    assert (f < 0.02).mean() > 0.4, (
+        f"seulement {(f < 0.02).mean():.0%} de sommets pleinement opaques : "
+        f"le fondu mange la voie")
+    # et la frange reste une frange : quelques dizaines de centimetres
+    assert OT.FONDU_BORD <= 1.0
+    if OT.FONDU_PIXELS:
+        # si l'elargissement est rallume un jour, il doit rester borne par la
+        # place disponible, et laisser au moins le tiers central opaque
+        assert OT.PART_FONDUE <= 0.34, (
+            "l'elargissement du fondu ne laisse pas un tiers d'axe opaque")

@@ -83,10 +83,21 @@ def test_la_citerne_reste_au_sol():
 
 def test_la_dalle_deborde_du_local():
     """Il faut de quoi tourner autour et poser un escalier : la planche montre
-    un debord sur tout le pourtour."""
+    un debord sur tout le pourtour.
+
+    ⚠️ CE TEST EPINGLAIT LA MAUVAISE CONVENTION D'ANGLE. Il exigeait le GRAND
+    cote le long de l'EST pour un cap de 0 degre — ce qui n'est vrai que si
+    l'angle se lit depuis l'Est dans le sens trigonometrique. Or le cap du
+    projet est un cap COMPAS, depuis le NORD : a 0 degre, les 12 m vont vers
+    le NORD. Le debord, lui, ne depend d'aucune convention : il est sur les
+    deux cotes a la fois.
+    """
     beton, acier = EE.geometrie_plateforme((E0, N0), 0.0, 95.5, 97.5, 12.0, 3.0)
     v = np.array(beton["v"], float)
-    assert np.ptp(v[:, 0]) > 12.0 and np.ptp(v[:, 1]) > 3.0
+    cotes = sorted((np.ptp(v[:, 0]), np.ptp(v[:, 1])))
+    assert cotes[1] > 12.0 and cotes[0] > 3.0
+    # et le cap est bien compas : a 0 degre, le grand cote regarde le NORD
+    assert np.ptp(v[:, 1]) > np.ptp(v[:, 0])
 
 
 def test_une_longue_dalle_recoit_des_pilotis_intermediaires():

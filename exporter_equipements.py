@@ -74,8 +74,29 @@ def azimut_ensoleille(angle_ouvrage, az_soleil, biais=34.0):
 
 
 def _base(centre, angle, L, l):
-    ca, sa = math.cos(math.radians(angle)), math.sin(math.radians(angle))
-    ex = np.array([ca, sa]); ey = np.array([-sa, ca])
+    """Repere local d'un ouvrage : `ex` le long de son GRAND cote.
+
+    ⚠️ `angle` EST UN CAP COMPAS — degres depuis le NORD, sens horaire. C'est
+    la convention de tout le projet : `rectangle_mini`, `portails` et
+    `_cap_cloture` rendent tous `atan2(dE, dN)`, et le disent.
+
+    Ce module lisait ce cap comme un angle MATHEMATIQUE, mesure depuis l'Est
+    dans le sens trigonometrique : `ex = (cos, sin)` au lieu de `(sin, cos)`.
+    Les deux se confondent par la symetrie **cap -> 90 - cap**, qui ne se voit
+    pas sur un ouvrage carre et saute aux yeux sur un ouvrage allonge.
+
+    Mesure du 05/10/2026, Auzainvilliers vue n°6 : le portail, corde de 7,00 m
+    au cap 97,7 degres, sortait construit au cap 172,3 — a 75 degres de sa
+    position, en travers de la cloture au lieu de fermer le chemin. Le local
+    technique, cap 91,4 au contrat, sortait a 178,6. Le chef de projet l'a vu
+    le premier : « on dirait surtout que le portail est ouvert et a 90 degres
+    de la position ou on l'attend ».
+
+    `ey` reste a +90 degres de `ex` dans le sens trigonometrique, pour que les
+    normales sortantes de `_faces` gardent leur sens.
+    """
+    sa, ca = math.sin(math.radians(angle)), math.cos(math.radians(angle))
+    ex = np.array([sa, ca]); ey = np.array([-ca, sa])
     c = np.array(centre, float)
     return c, ex, ey, [c + ex * (L / 2) * i + ey * (l / 2) * j
                        for i, j in ((-1, -1), (1, -1), (1, 1), (-1, 1))]

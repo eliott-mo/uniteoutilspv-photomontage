@@ -159,6 +159,21 @@ const D = JSON.parse(document.getElementById('donnees').textContent);
 const D2R = Math.PI/180;
 const NOMS = ['est','nord','hauteur','azimut','tangage','roulis','f_px'];
 
+/* ⚠️ LES BORNES DE LA FOCALE SE COMPTENT EN DEGRES, PAS EN PIXELS. Le gabarit
+   les portait en dur — 500 a 5000 px — ce qui ne veut rien dire sans la
+   largeur de l'image : 500 px sur les 2720 d'un telephone font un champ de
+   139 degres, donc une borne sans effet ; sur les 985 px d'une capture
+   d'ecran ils font 89 degres, et la borne devient un mur. Mesure du
+   05/10/2026 sur Auzainvilliers n°6 : le reglage a la main butait sur 500
+   alors qu'une capture Street View non recadree ouvre a 90 degres pile et
+   qu'un recadrage peut aller plus large. On borne donc le CHAMP, de 10 a
+   120 degres, et on en deduit les pixels. */
+(() => {
+  const el = document.getElementById('f_px'), L = D.photo.largeur;
+  el.min = Math.round(L / (2*Math.tan(60*D2R)));    // champ de 120 deg
+  el.max = Math.round(L / (2*Math.tan(5*D2R)));     // champ de 10 deg
+})();
+
 /* ---------- modele de terrain ---------- */
 const MNT = {
   ...D.mnt,

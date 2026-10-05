@@ -593,6 +593,15 @@ def main():
     scene.view_settings.exposure = 0.0
     scene.view_settings.gamma = 1.0
     scene.cycles.samples = ech
+    # Nombre de rebonds diffus, reglable. Le defaut de Cycles est 4.
+    # ⚠️ CE N'EST PAS LE REMEDE A UNE BANDE NOIRE AU BAS DES RANGEES, et le
+    # test est ecrit ici pour qu'on ne le refasse pas. Mesure du 05/10/2026 sur
+    # Auzainvilliers n°6 : le bas du DOS des modules rendait (0, 0, 0) ; peint
+    # en ROUGE PUR par la couleur repere, il sortait encore (0, 0, 0), donc il
+    # ne recevait RIEN. Passer de 4 a 16 rebonds n'a change aucun pixel. Une
+    # surface qui ne recoit rien avec seize rebonds est SCELLEE : le defaut est
+    # dans la geometrie des tables, pas dans l'eclairage.
+    scene.cycles.diffuse_bounces = int(data.get("rebonds_diffus", 4))
     scene.cycles.use_denoising = True
     scene.render.film_transparent = True          # fond transparent pour la composition
     scene.render.image_settings.file_format = "PNG"

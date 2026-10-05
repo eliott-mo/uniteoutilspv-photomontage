@@ -277,12 +277,37 @@ def materiaux(reglages=None):
              module_base=(84, 74, 44), module_dos=(206, 206, 201),
              acier_rugosite=0.58)
     r.update(reglages or {})
+
+    # ⚠️ LA SURCHROMA DES PEINTURES EST UNE COMPENSATION, PAS UNE COULEUR.
+    # `CHROMA_PEINTURE` vaut 1,85 : le RAL 6003 du portail, de saturation 0,33
+    # au nuancier, part a 0,58. La compensation doit rendre AU nuancier ce que
+    # le ciel diffus desature ; mesure du 05/10/2026 sur Auzainvilliers n°6,
+    # elle le DEPASSE — portail rendu a 0,47 de saturation, soit 1,4 fois le
+    # RAL, et un vert plus marque que la vegetation voisine. Le chef de projet
+    # l'a vu : « les panneaux sont tres verts, ce qui fait bizarre dans cet
+    # environnement qui est deja tres vert ».
+    #
+    # La constante reste a 1,85 : elle est calibree sur Saint-Cyr et sur des
+    # vues rapprochees ou l'ouvrage remplit le cadre. On ouvre seulement un
+    # reglage par pose, pour les vues ou la mesure dit autre chose.
+    _chroma = r.get("chroma_peinture", MP.CHROMA_PEINTURE)
+    _peint = lambda c: MP.peinture(c, chroma=_chroma)
+
     return {
         # verre de module : tres lisse, donc il reflechit le ciel pour de vrai
         "module": _module_deux_faces(tuple(r["module_base"]),
                                      r["module_rugosite"], r["module_specular"],
                                      tuple(r["module_dos"])),
-        "acier": _mat("acier", (104, 106, 104), r["acier_rugosite"], 0.70),
+        # ⚠️ LA STRUCTURE EST GALVANISEE, PAS POLIE. Le 0,70 de metallique en
+        # faisait un miroir : sous un ciel diffus, vu en incidence rasante, un
+        # miroir ne renvoie rien et sort NOIR. C'est le defaut deja constate
+        # sur les ferrures de citerne ci-dessous, et jamais reporte ici.
+        # Mesure du 05/10/2026, Auzainvilliers n°6 : la bande de structure sous
+        # les tables sortait a RGB (5, 6, 5) sur 285 px — le chef de projet a
+        # demande « a quoi correspond cette bande noire au sol ». Un acier
+        # galvanise porte une couche d'oxyde mate : il diffuse.
+        "acier": _mat("acier", (104, 106, 104), r["acier_rugosite"],
+                      r.get("acier_metallique", 0.25)),
         # ⚠️ LA SURSATURATION A ETE RETIREE. La base etait poussee dans le chaud
         # « parce que sous un ciel bleute diffus un bois chaud se desature
         # fortement au rendu » : vrai du monde d'alors, une voute uniforme sans
@@ -295,7 +320,7 @@ def materiaux(reglages=None):
         # donnent peint, RAL 6003 vert olive dans plus d'un cas sur deux. Le
         # materiau est procedural (joints de banche, coulures, boue) parce que
         # l'aplat precedent se lisait comme un aplat.
-        "beton": MP.beton_peint("beton", MP.peinture(MP.RAL[r.get("ral_poste", "6003")]),
+        "beton": MP.beton_peint("beton", _peint(MP.RAL[r.get("ral_poste", "6003")]),
                                 hauteur=r.get("hauteur_poste", 3.0),
                                 usure=r.get("usure", 1.0)),
         "couvertine": _mat("couvertine", MP.COUVERTINE, 0.72, 0.0),
@@ -305,12 +330,12 @@ def materiaux(reglages=None):
         # sombre. Les PC5 ne montrent nulle part d'acier nu sur un poste ; une
         # menuiserie metallique rendue en metal sort noire sous un ciel diffus.
         "menuiserie": _mat("menuiserie",
-                           MP.peinture(MP._teinte(MP.RAL["6003"], 0.78)), 0.48,
+                           _peint(MP._teinte(MP.RAL["6003"], 0.78)), 0.48,
                            0.10, 0.0, 0.40),
         "grave": MP.grave("grave", r.get("grave_taille", 0.032)),
         # bache souple : soudures de les, fronçage de pied, satine du PVC,
         # releves sur des photos de citernes en service (cf. materiaux_proc).
-        "pvc": MP.bache_pvc("pvc", MP.peinture(MP.RAL["6011"]), r.get("laize", 1.50),
+        "pvc": MP.bache_pvc("pvc", _peint(MP.RAL["6011"]), r.get("laize", 1.50),
                             r.get("usure", 1.0)),
         # raccord pompier : RAL 3000 rouge feu, laque. Seul element
         # franchement colore de l'ouvrage, et le plus reconnaissable.
@@ -324,7 +349,7 @@ def materiaux(reglages=None):
         "plaque": _mat("plaque", (240, 239, 234), 0.62, 0.0, 0.0, 0.40),
         # bardage de conteneur : l'ondulation est de la GEOMETRIE, le
         # materiau ne porte que la patine.
-        "tole": MP.tole_peinte("tole", MP.peinture(MP.RAL[r.get("ral_conteneur", "6003")]),
+        "tole": MP.tole_peinte("tole", _peint(MP.RAL[r.get("ral_conteneur", "6003")]),
                                r.get("usure", 1.0)),
         "coin": _mat("coin", (58, 60, 58), 0.52, 0.45, 0.0, 0.45),
         # haie : teinte prise sur la vegetation de la photo

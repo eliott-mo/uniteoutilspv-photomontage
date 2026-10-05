@@ -1133,7 +1133,10 @@ def ouvrages(scn, sol_abs, E0, N0, parametres=None, dmax=400.0, verbose=True,
         # Le rayon couvre le segment entier, montants compris : un grillage qui
         # reparaitrait sur les derniers centimetres se verrait autant qu'un
         # grillage entier.
-        ouvertures.append((E, N, L / 2 + 0.6))
+        # ⚠️ ON DONNE AUSSI LE CAP : l'ouverture suit le SEGMENT du portail et
+        # non un disque, qui mordrait le brin de cloture voisin a l'angle de
+        # l'enceinte. Voir `geometrie_cloture`.
+        ouvertures.append((E, N, L / 2 + 0.6, ang))
         compte["portail"] = compte.get("portail", 0) + 1
 
     # --- poste, conteneur, citerne, aire d'aspiration -----------------------

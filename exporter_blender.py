@@ -148,17 +148,44 @@ def geometrie_tables(scn, mnt, sol_abs):
 def geometrie_cloture(scn, sol_abs, E0, N0, dmax=300.0, ouvertures=()):
     """Poteaux d'acacia (cylindres a 8 faces) et nappe de grillage.
 
-    `ouvertures` : suite de (est, nord, rayon), une par portail. Le segment
-    dont le milieu y tombe n'est pas monte, ni ses piquets. SANS CELA LE
-    GRILLAGE TRAVERSE LE VANTAIL : sur la vue 4 de Saint-Cyr, le portail se
-    lisait derriere sa propre cloture, a un metre du photographe.
+    `ouvertures` : suite de (est, nord, demi_longueur, cap) — ou (est, nord,
+    rayon) pour l'ancien disque. Le segment dont le milieu y tombe n'est pas
+    monte, ni ses piquets. SANS CELA LE GRILLAGE TRAVERSE LE VANTAIL : sur la
+    vue 4 de Saint-Cyr, le portail se lisait derriere sa propre cloture, a un
+    metre du photographe.
+
+    ⚠️ L'OUVERTURE SUIT LE SEGMENT DU PORTAIL, PAS UN DISQUE. Un disque de
+    rayon 4,10 m est raisonnable EN PLAN pour un portail de 7 m, mais il mord
+    aussi tout brin de cloture qui passe a moins de 4,10 m du centre — or une
+    enceinte se replie a l'angle, et le brin voisin y passe. Mesure du
+    05/10/2026, Auzainvilliers n°6 : l'ouverture faisait **417 px** dans
+    l'image pour un portail qui n'en occupe que 229, et le chef de projet a vu
+    le trou — « entre le poteau gauche du portail et le premier poteau de
+    cloture on dirait vraiment qu'il n'y a pas de cloture ».
 
     Un rayon PAR portail, et non un rayon commun cale sur le plus large :
     `exporter_gannay` avait deja releve qu'un rayon commun ouvre trop la
     cloture aux petits portails.
     """
+    #: Tolerance LATERALE de l'ouverture, en metres : de quoi couvrir le jeu de
+    #: pose entre le vantail et le brin de cloture, pas un brin voisin.
+    LARGEUR_OUVERTURE = 1.0
+
     def _ouvert(x, y):
-        return any(math.hypot(x - e, y - n) < r for e, n, r in ouvertures)
+        for o in ouvertures:
+            if len(o) >= 4:
+                e, n, demi, cap = o[0], o[1], o[2], o[3]
+                ca, sa = math.cos(math.radians(cap)), math.sin(math.radians(cap))
+                dx, dy = x - e, y - n
+                le_long = dx * sa + dy * ca          # cap compas : (sin, cos)
+                en_travers = dx * ca - dy * sa
+                if abs(le_long) < demi and abs(en_travers) < LARGEUR_OUVERTURE:
+                    return True
+            else:
+                e, n, r = o[0], o[1], o[2]
+                if math.hypot(x - e, y - n) < r:
+                    return True
+        return False
 
     bois = {"v": [], "f": []}
     # le grillage porte des UV EN METRES : la maille se dessine ensuite par une

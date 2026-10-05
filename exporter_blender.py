@@ -255,8 +255,25 @@ def _brume(pose, photo, bande=0.06):
         H = a.shape[0]
         y = int(np.clip(pose.get("horizon", H / 2), 0, H - 1))
         h = max(2, int(bande * H))
-        bandeau = a[max(0, y - h):max(1, y), :, :]
-        couleur = [float(np.median(bandeau[..., i])) for i in range(3)]
+        bandeau = a[max(0, y - h):max(1, y), :, :].reshape(-1, 3)
+        # ⚠️ LE BANDEAU AU-DESSUS DE L'HORIZON N'EST PAS FORCEMENT DU CIEL.
+        # La mediane brute suppose que le ciel y est majoritaire. Sur la vue
+        # Street View d'Auzainvilliers, l'horizon passe DANS la ligne d'arbres :
+        # le bandeau est aux trois quarts du feuillage, et la mediane rendait
+        # (82, 93, 71) — un vert sombre — la ou le ciel est a (206, 216, 229).
+        # La brume y aurait ASSOMBRI le lointain au lieu de l'eclaircir. A 124 m
+        # l'ecart ne vaut que 2 %, mais a 1,5 km il vaut 27 niveaux de gris.
+        # On ne garde donc que ce qui peut etre du ciel : clair, et jamais plus
+        # rouge que bleu. Si la vue n'en montre pas assez — brouillard, cadre
+        # entierement ferme — on retombe sur la mediane brute et on le dit.
+        lum = bandeau.mean(1)
+        garde = (bandeau[:, 2] >= bandeau[:, 0]) & (lum >= np.median(lum))
+        if garde.sum() >= 0.05 * len(bandeau):
+            couleur = [float(np.median(bandeau[garde, i])) for i in range(3)]
+        else:
+            couleur = [float(np.median(bandeau[:, i])) for i in range(3)]
+            print(f"    brume : {100*garde.mean():.0f} % de ciel au-dessus de "
+                  f"l'horizon — couleur d'air prise sur tout le bandeau")
     return {"portee_m": float(portee), "couleur": couleur}
 
 

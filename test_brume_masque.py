@@ -44,6 +44,29 @@ def test_la_couleur_d_air_vient_du_ciel_de_la_photo(tmp_path):
     assert b["couleur"] == pytest.approx([188, 194, 198], abs=3)
 
 
+def test_une_cime_d_arbres_sur_l_horizon_ne_fait_pas_la_couleur_d_air(tmp_path):
+    """⚠️ LE BANDEAU AU-DESSUS DE L'HORIZON N'EST PAS FORCEMENT DU CIEL.
+
+    Mesure du 05/10/2026, Auzainvilliers vue n°6 : l'horizon passe DANS la
+    ligne d'arbres, le bandeau de 6 % est aux deux tiers du feuillage, et la
+    mediane brute rendait (82, 93, 71) — un vert sombre — la ou le ciel est a
+    (206, 216, 229). La brume aurait ASSOMBRI le lointain au lieu de
+    l'eclaircir : a 124 m l'ecart ne vaut que 2 %, mais a 1,5 km il vaut 27
+    niveaux de gris.
+    """
+    H, W = 618, 1224
+    a = np.zeros((H, W, 3), np.uint8)
+    a[:, :] = (206, 216, 229)                      # ciel
+    cime = a[int(H * 0.60):int(H * 0.72)]
+    cime[:, :] = (82, 93, 71)                      # cime, a cheval sur l'horizon
+    cime[:, ::3] = (206, 216, 229)                 # AJOUREE : le ciel passe entre les arbres
+    a[int(H * 0.72):] = (70, 80, 50)               # sol
+    f = tmp_path / "cime.png"
+    Image.fromarray(a).save(f)
+    b = EB._brume({"brume": {"portee_m": 1742}, "horizon": int(H * 0.72)}, f)
+    assert b["couleur"] == pytest.approx([206, 216, 229], abs=3)
+
+
 def test_une_couleur_declaree_prime(tmp_path):
     b = EB._brume({"brume": {"portee_m": 900, "couleur": [1, 2, 3]},
                    "horizon": 440}, _photo(tmp_path))

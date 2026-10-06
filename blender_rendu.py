@@ -207,28 +207,44 @@ def _brumer_materiau(m, air):
     return True
 
 
-def _grillage(maille=0.20, fil=0.006):
+def _grillage(maille=(0.20, 0.05), fil=0.0045, metallique=0.25):
     """Grillage rigide : opaque sur les fils, transparent entre eux.
 
     Un quad plein a 3,8 m de l'objectif fait un mur de beton en travers du
     cadre. La maille se dessine par l'alpha, a partir d'UV exprimes en metres :
     modulo la maille, on est sur un fil si on est a moins d'un diametre du bord.
+
+    ⚠️ LA MAILLE EST RECTANGULAIRE, 200 x 50 mm. Un panneau rigide de parc
+    photovoltaique n'est pas un carre de 200 : ses fils horizontaux sont tous
+    les 50 mm. La difference n'est pas cosmetique — elle fait la part de pixels
+    couverts, donc la VISIBILITE de la cloture. A 200 x 200 avec un fil de
+    6 mm, la maille ne couvre que 6 % : vue de face a dix metres elle
+    disparait, et le chef de projet a signale « il n'y a plus de grillage du
+    tout a cet endroit ». A 200 x 50 avec 4,5 mm elle en couvre 11 %, soit un
+    voile gris qu'on voit.
+
+    ⚠️ ET ELLE N'EST PAS UN MIROIR. Le metallique etait a 0,65 : sous un ciel
+    diffus, vu en incidence rasante, un miroir ne renvoie rien et sort NOIR.
+    C'est le defaut deja corrige sur les ferrures de citerne puis sur l'acier
+    de structure, et jamais reporte ici — d'ou « ces marques noires au niveau
+    du haut de la cloture ». Un fil galvanise porte une couche d'oxyde mate.
     """
+    mx_, my_ = (maille, maille) if isinstance(maille, (int, float)) else maille
     m = bpy.data.materials.new("grillage")
     m.use_nodes = True
     m.blend_method = "BLEND" if hasattr(m, "blend_method") else m.blend_method
     nt = m.node_tree
     p = nt.nodes["Principled BSDF"]
-    p.inputs["Base Color"].default_value = (*[_srgb_lin(c) for c in (146, 148, 142)], 1.0)
-    p.inputs["Roughness"].default_value = 0.55
-    p.inputs["Metallic"].default_value = 0.65
+    p.inputs["Base Color"].default_value = (*[_srgb_lin(c) for c in (158, 160, 155)], 1.0)
+    p.inputs["Roughness"].default_value = 0.62
+    p.inputs["Metallic"].default_value = metallique
     uv = nt.nodes.new("ShaderNodeUVMap")
     sep = nt.nodes.new("ShaderNodeSeparateXYZ")
     nt.links.new(uv.outputs["UV"], sep.inputs["Vector"])
     sorties = []
-    for axe in ("X", "Y"):
+    for axe, pas in (("X", mx_), ("Y", my_)):
         mod = nt.nodes.new("ShaderNodeMath"); mod.operation = "WRAP"
-        mod.inputs[1].default_value = maille
+        mod.inputs[1].default_value = pas
         mod.inputs[2].default_value = 0.0
         nt.links.new(sep.outputs[axe], mod.inputs[0])
         seuil = nt.nodes.new("ShaderNodeMath"); seuil.operation = "LESS_THAN"
@@ -314,7 +330,8 @@ def materiaux(reglages=None):
         # soleil. Depuis que le soleil existe et porte 58 % de la lumiere, elle
         # ne compense plus rien — elle ECRETE. Voir `materiaux_proc.bois_poteau`.
         "bois": MP.bois_poteau("bois", usure=r.get("usure_bois", 1.0)),
-        "grillage": _grillage(r.get("maille", 0.20), r.get("fil", 0.006)),
+        "grillage": _grillage(r.get("maille", (0.20, 0.05)), r.get("fil", 0.0045),
+                              r.get("grillage_metallique", 0.25)),
         "cadre": _mat("cadre", (176, 178, 180), 0.34, 0.90),
         # Le poste n'est PAS du beton clair : les PC5 des 19 dossiers HOCH le
         # donnent peint, RAL 6003 vert olive dans plus d'un cas sur deux. Le

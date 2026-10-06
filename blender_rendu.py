@@ -207,7 +207,8 @@ def _brumer_materiau(m, air):
     return True
 
 
-def _grillage(maille=(0.20, 0.05), fil=0.0045, metallique=0.25):
+def _grillage(maille=(0.20, 0.05), fil=0.0045, metallique=0.25,
+              reglage_couleur=(112, 116, 110)):
     """Grillage rigide : opaque sur les fils, transparent entre eux.
 
     Un quad plein a 3,8 m de l'objectif fait un mur de beton en travers du
@@ -223,6 +224,15 @@ def _grillage(maille=(0.20, 0.05), fil=0.0045, metallique=0.25):
     tout a cet endroit ». A 200 x 50 avec 4,5 mm elle en couvre 11 %, soit un
     voile gris qu'on voit.
 
+    ⚠️ LE FIL EST GRIS MOYEN, PAS GRIS CLAIR. Un fil de 6 mm a sept metres fait
+    UN DEMI-PIXEL : il ne se dessine pas, il se moyenne. Ce qui decide alors de
+    sa visibilite n'est pas sa couleur propre mais son CONTRASTE avec le fond.
+    A (158, 160, 155) sur de l'herbe claire a 160, un voile couvrant 15 % ne
+    deplace la photo que de deux niveaux, et la cloture disparait — releve du
+    06/10/2026 : « il n'y a pas de cloture a cet endroit », alors que la maille
+    etait bien rendue sur 18 % des pixels. A (112, 116, 110) le meme voile en
+    deplace sept, et la cloture se lit sur fond clair comme sur fond sombre.
+
     ⚠️ ET ELLE N'EST PAS UN MIROIR. Le metallique etait a 0,65 : sous un ciel
     diffus, vu en incidence rasante, un miroir ne renvoie rien et sort NOIR.
     C'est le defaut deja corrige sur les ferrures de citerne puis sur l'acier
@@ -235,7 +245,8 @@ def _grillage(maille=(0.20, 0.05), fil=0.0045, metallique=0.25):
     m.blend_method = "BLEND" if hasattr(m, "blend_method") else m.blend_method
     nt = m.node_tree
     p = nt.nodes["Principled BSDF"]
-    p.inputs["Base Color"].default_value = (*[_srgb_lin(c) for c in (158, 160, 155)], 1.0)
+    p.inputs["Base Color"].default_value = (
+        *[_srgb_lin(c) for c in reglage_couleur], 1.0)
     p.inputs["Roughness"].default_value = 0.62
     p.inputs["Metallic"].default_value = metallique
     uv = nt.nodes.new("ShaderNodeUVMap")
@@ -331,7 +342,8 @@ def materiaux(reglages=None):
         # ne compense plus rien — elle ECRETE. Voir `materiaux_proc.bois_poteau`.
         "bois": MP.bois_poteau("bois", usure=r.get("usure_bois", 1.0)),
         "grillage": _grillage(r.get("maille", (0.20, 0.05)), r.get("fil", 0.0045),
-                              r.get("grillage_metallique", 0.25)),
+                              r.get("grillage_metallique", 0.25),
+                              tuple(r.get("grillage_rgb", (112, 116, 110)))),
         "cadre": _mat("cadre", (176, 178, 180), 0.34, 0.90),
         # Le poste n'est PAS du beton clair : les PC5 des 19 dossiers HOCH le
         # donnent peint, RAL 6003 vert olive dans plus d'un cas sur deux. Le

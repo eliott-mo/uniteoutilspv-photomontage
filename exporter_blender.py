@@ -224,12 +224,55 @@ def geometrie_cloture(scn, sol_abs, E0, N0, dmax=300.0, ouvertures=()):
             # Decoupe au pas des piquets, les deux disparaissent : chaque
             # panneau prend le sol a ses deux bouts, comme le piquet qui le
             # porte, et l'ouverture ne retire que les panneaux qu'elle couvre.
+            # ⚠️ L'OUVERTURE SE TESTE AU PAS FIN, PAS AU PANNEAU ENTIER. Le
+            # test portait sur le MILIEU de chaque panneau de 3 m : un panneau
+            # dont le centre tombe dans l'ouverture disparaissait en entier,
+            # alors que le portail n'en couvre qu'une partie. Mesure du
+            # 06/10/2026, Auzainvilliers n°6 : le panneau centre a x=569 dans
+            # l'image s'etendait de 473 a 665, le portail n'occupant que
+            # 546-775 — il restait un trou franc de 73 px a sa gauche, et le
+            # chef de projet a releve « il n'y a pas de cloture a cet endroit ».
+            # On decoupe donc au DIXIEME de panneau pour le seul test
+            # d'ouverture, et l'on recolle les morceaux voisins qui restent.
             panneaux = max(1, int(math.ceil(L / M.PAS_PIQUET)))
+            # ⚠️ L'OUVERTURE SE TESTE AU PAS FIN, DANS CHAQUE PANNEAU. Le test
+            # portait sur le MILIEU du panneau de 3 m : un panneau dont le
+            # centre tombe dans l'ouverture disparaissait en entier, alors que
+            # le portail n'en couvre qu'une partie. Mesure du 06/10/2026,
+            # Auzainvilliers n°6 : le panneau centre a x=569 dans l'image
+            # s'etendait de 473 a 665, le portail n'occupant que 546-775 — il
+            # restait un trou franc de 73 px a sa gauche, releve par le chef de
+            # projet (« il n'y a pas de cloture a cet endroit »).
+            #
+            # ⚠️ ET LE DECOUPAGE AU PAS DES PIQUETS RESTE. On n'affine QUE dans
+            # le panneau : un morceau garde reste borne par son panneau, donc il
+            # prend le sol a ses deux bouts comme avant. Recoller les morceaux a
+            # travers plusieurs panneaux ecartait la nappe du sol de 2,00 m —
+            # c'est ce que `test_la_nappe_suit_le_sol` surveille.
+            FIN = 10
+            morceaux = []
             for j in range(panneaux):
-                ta, tb = j / panneaux, (j + 1) / panneaux
+                t0, t1 = j / panneaux, (j + 1) / panneaux
+                garde = []
+                for i in range(FIN):
+                    ua, ub = t0 + (t1 - t0) * i / FIN, t0 + (t1 - t0) * (i + 1) / FIN
+                    qa, qb = a + (b - a) * ua, a + (b - a) * ub
+                    mx, my = (qa[0] + qb[0]) / 2, (qa[1] + qb[1]) / 2
+                    garde.append(not (_ouvert(mx, my)
+                                      or math.hypot(mx - E0, my - N0) >= dmax))
+                k = 0
+                while k < FIN:
+                    if not garde[k]:
+                        k += 1
+                        continue
+                    d0 = k
+                    while k < FIN and garde[k]:
+                        k += 1
+                    morceaux.append((t0 + (t1 - t0) * d0 / FIN,
+                                     t0 + (t1 - t0) * k / FIN))
+            for ta, tb in morceaux:
                 pa, pb = a + (b - a) * ta, a + (b - a) * tb
-                mx, my = (pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2
-                if _ouvert(mx, my) or math.hypot(mx - E0, my - N0) >= dmax:
+                if math.hypot(*(pb - pa)) < 0.05:
                     continue
                 za, zb = sol_abs(*pa), sol_abs(*pb)
                 sa, sb = s0 + L * ta, s0 + L * tb

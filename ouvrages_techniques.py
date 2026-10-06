@@ -1130,13 +1130,21 @@ def ouvrages(scn, sol_abs, E0, N0, parametres=None, dmax=400.0, verbose=True,
                                                h=GABARITS["portail"]["h"])
         fusion("menuiserie", cadre)
         fusion("menuiserie", barreaux)
-        # Le rayon couvre le segment entier, montants compris : un grillage qui
-        # reparaitrait sur les derniers centimetres se verrait autant qu'un
-        # grillage entier.
         # ⚠️ ON DONNE AUSSI LE CAP : l'ouverture suit le SEGMENT du portail et
         # non un disque, qui mordrait le brin de cloture voisin a l'angle de
         # l'enceinte. Voir `geometrie_cloture`.
-        ouvertures.append((E, N, L / 2 + 0.6, ang))
+        #
+        # ⚠️ ET LA MARGE EST CELLE D'UN MONTANT, PAS CELLE D'UN RAYON. Elle
+        # valait 0,60 m de chaque cote, herite du temps ou l'ouverture etait un
+        # disque qu'il fallait faire deborder. Avec une ouverture en segment, il
+        # suffit de degager les deux montants du portail, larges de 0,16 m et
+        # poses a L/2 + 0,09. Mesure du 06/10/2026, Auzainvilliers n°6 : a 8,7 m
+        # de l'objectif, 0,60 m font 40 px — un trou franc entre le dernier
+        # panneau de grillage et le portail, que le chef de projet a releve
+        # (« il n'y a pas de cloture a cet endroit »). A droite le montant le
+        # cachait, a gauche il etait a nu. A 0,20 m le jeu tombe a 13 px et se
+        # lit comme le jeu de pose qu'il est.
+        ouvertures.append((E, N, L / 2 + 0.20, ang))
         compte["portail"] = compte.get("portail", 0) + 1
 
     # --- poste, conteneur, citerne, aire d'aspiration -----------------------

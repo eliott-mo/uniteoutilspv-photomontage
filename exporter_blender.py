@@ -105,8 +105,12 @@ def portee_scene(scn, E0, N0, mini=PORTEE_MINI, marge=MARGE_PORTEE):
 #: Les deux facons de poser une structure, et il n'y en a pas de troisieme.
 FONDATIONS = ("pieux", "longrines")
 
+#: Un portique a un pied ou deux. Le second est de loin le plus courant pour
+#: une table fixe dont le bord bas est a 1,10 m et le bord haut a 3,00 m.
+STRUCTURES = ("monopieu", "bipieu")
 
-def geometrie_tables(scn, mnt, sol_abs, fondation="pieux"):
+
+def geometrie_tables(scn, mnt, sol_abs, fondation="pieux", structure="monopieu"):
     """Modules, cadres aluminium, panne, et le pied : pieux battus ou longrines.
 
     Les CADRES ne sont pas un detail decoratif : vus en rasant le long des
@@ -123,14 +127,35 @@ def geometrie_tables(scn, mnt, sol_abs, fondation="pieux"):
     est juste.
 
     La longrine est TRANSVERSALE : un pave pose a plat qui court dans le sens
-    de la pente et porte un cadre, la ou le pieu se repete le long de la
-    rangee. Elle se voit donc de flanc et disparait en enfilade.
+    de la pente et PORTE LES DEUX PIEDS d'un portique, la ou le pieu se repete
+    le long de la rangee. Elle se voit donc de flanc et disparait en enfilade.
+
+    ⚠️ NI LA FONDATION NI LE NOMBRE DE PIEDS NE SONT AU CONTRAT. Les dix-sept
+    couches du `geometries.gpkg` portent toutes les memes cinq champs — calque,
+    categorie, z_reel, z_min, z_max — et `parametres.structures` s'arrete au
+    point bas et au point haut. `generateur-dp` le dit de son cote :
+    `fondation_longrines` et `fondation_mono_pieu` y sont deux booleens DECLARES
+    au projet, « le choix ne se lit nulle part ». Ils ne traversent pas le
+    contrat : ils se redeclarent donc ici, dans la pose.
     """
     if fondation not in FONDATIONS:
         raise ValueError(
             f"fondation {fondation!r} inconnue : attendu "
             + " ou ".join(repr(f) for f in FONDATIONS) + ".")
+    if structure not in STRUCTURES:
+        raise ValueError(
+            f"structure {structure!r} inconnue : attendu "
+            + " ou ".join(repr(s) for s in STRUCTURES) + ".")
     sur_longrines = fondation == "longrines"
+    if sur_longrines and structure == "monopieu":
+        # Le refus est repris mot pour mot de `generateur-dp`, qui s'oppose a
+        # la meme combinaison : les deux outils dessinent le meme ouvrage.
+        raise ValueError(
+            "Fondation contradictoire : une longrine est une poutre qui porte "
+            "DEUX poteaux ; sous un poteau unique, ce n'est plus une longrine "
+            "mais une semelle. Choisissez le bipieu, ou les pieux battus.")
+    fractions = (M.FRACTIONS_BIPIEU if structure == "bipieu"
+                 else (M.FRACTION_PIEU,))
     mod, met = {"v": [], "f": []}, {"v": [], "f": []}
     cadre, longrines = {"v": [], "f": []}, {"v": [], "f": []}
     for t in scn.tables:
@@ -164,40 +189,51 @@ def geometrie_tables(scn, mnt, sol_abs, fondation="pieux"):
             a1 = h0 + (h1 - h0) * sM
             cadre["f"].append(_quad(cadre["v"], list(a0), list(a0 + el),
                                     list(a1 + el), list(a1)))
-        # panne
-        pa0 = b0 + pente * M.FRACTION_PIEU
-        pa1 = b1 + (h1 - b1) * M.FRACTION_PIEU
+        # une panne par file de poteaux : une panne sans pied dessous flotte,
+        # un pied qui ne porte rien ne tient rien
         ep = np.array([0.0, 0.0, 0.18])
-        met["f"].append(_quad(met["v"], list(pa0 - ep), list(pa1 - ep), list(pa1), list(pa0)))
-        # poteaux verticaux, a l'aplomb de la panne
+        for fr in fractions:
+            pa0, pa1 = b0 + pente * fr, b1 + (h1 - b1) * fr
+            met["f"].append(_quad(met["v"], list(pa0 - ep), list(pa1 - ep),
+                                  list(pa1), list(pa0)))
+        # poteaux verticaux, a l'aplomb de leur panne
         ex = long_vec / L
         lat = np.array([-ex[1], ex[0], 0.0]) * (M.LARGEUR_PIEU / 2)
+        # l'axe de la pente, pris au sol : c'est celui de la longrine
+        av = np.array([pente[0], pente[1], 0.0])
+        prof = float(np.linalg.norm(av))
+        u = av / prof if prof > 1e-9 else np.array([-ex[1], ex[0], 0.0])
         if sur_longrines:
-            # l'axe de la longrine est celui de la PENTE, pris au sol
-            av = np.array([pente[0], pente[1], 0.0])
-            prof = float(np.linalg.norm(av))
-            u = av / prof if prof > 1e-9 else np.array([-ex[1], ex[0], 0.0])
             exh = np.array([ex[0], ex[1], 0.0])
-            # UN CADRE, UNE LONGRINE : le pas est celui du lestage, pas celui
-            # des modules — rien au contrat ne dit ou s'arretent les cadres.
+            # UN PORTIQUE, UNE LONGRINE : le pas est celui du lestage, pas
+            # celui des modules — rien au contrat ne dit ou sont les portiques.
             nb = max(2, int(round(L / M.PAS_LONGRINE)))
+            # la poutre va d'un pied a l'autre, et deborde de chacun
+            avant, arriere = min(fractions), max(fractions)
+            milieu = (avant + arriere) / 2 * prof
+            demi = (arriere - avant) / 2 * prof + M.DEBORD_LONGRINE
         else:
             nb = max(2, int(round(L / M.ESPACEMENT_PIEUX)) + 1)
         for k in range(nb):
-            haut = b0 + long_vec * ((k + 0.5) / nb) + pente * M.FRACTION_PIEU
-            zs = sol_abs(haut[0], haut[1])
+            pied = b0 + long_vec * ((k + 0.5) / nb)
             if sur_longrines:
-                _boite(longrines, (haut[0], haut[1], zs), exh, u,
-                       M.LARGEUR_LONGRINE / 2,
-                       max(0.10, prof / 2 - M.RETRAIT_LONGRINE),
-                       M.HAUTEUR_LONGRINE)
-                zs += M.HAUTEUR_LONGRINE     # le poteau part du DESSUS, sinon on voit les deux
-            for signe in (1, -1):               # deux faces, suffisant a cette echelle
-                a = haut + lat * signe
-                b = haut - lat * signe
-                met["f"].append(_quad(met["v"],
-                                      [a[0], a[1], zs], [b[0], b[1], zs],
-                                      [b[0], b[1], haut[2]], [a[0], a[1], haut[2]]))
+                # UNE SEULE ALTITUDE POUR LA POUTRE, celle du sol a son milieu :
+                # une longrine prefabriquee est rigide, elle ne se vrille pas.
+                c = pied + u * milieu
+                zl = sol_abs(c[0], c[1])
+                _boite(longrines, (c[0], c[1], zl), exh, u,
+                       M.LARGEUR_LONGRINE / 2, demi, M.HAUTEUR_LONGRINE)
+            for fr in fractions:
+                haut = pied + pente * fr
+                # le poteau part du DESSUS de sa longrine, sinon on voit les deux
+                zs = (zl + M.HAUTEUR_LONGRINE if sur_longrines
+                      else sol_abs(haut[0], haut[1]))
+                for signe in (1, -1):           # deux faces, suffisant a cette echelle
+                    a = haut + lat * signe
+                    b = haut - lat * signe
+                    met["f"].append(_quad(met["v"],
+                                          [a[0], a[1], zs], [b[0], b[1], zs],
+                                          [b[0], b[1], haut[2]], [a[0], a[1], haut[2]]))
     return mod, met, cadre, longrines
 
 
@@ -1128,7 +1164,8 @@ def exporter(num, sortie, pose=None, scn=None, dossier=None):
         return float(mnt.altitude(E0 + x, N0 + y)) - z0
 
     mod, met, cadre, longrines = geometrie_tables(
-        scn, mnt, sol_abs, fondation=pose.get("fondation", "pieux"))
+        scn, mnt, sol_abs, fondation=pose.get("fondation", "pieux"),
+        structure=pose.get("structure", "monopieu"))
     cartes = {"v": [], "f": [], "uv": []}
     bois_haie = {"v": [], "f": []}
     haie = geometrie_haie(scn, sol_abs, E0, N0,

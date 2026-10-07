@@ -67,6 +67,14 @@ def _boites(bloc):
 # ce qui ne doit pas bouger
 
 
+def _sur_longrines(**kw):
+    """⚠️ UNE LONGRINE PORTE DEUX POTEAUX : elle va donc toujours avec le
+    bipieu. `generateur-dp` refuse l'autre combinaison dans les memes termes —
+    « sous un poteau unique, ce n'est plus une longrine mais une semelle »."""
+    return EB.geometrie_tables(_scene(), _MntNul(), kw.pop("sol", _plat),
+                               fondation="longrines", structure="bipieu", **kw)
+
+
 def test_sans_declaration_le_projet_reste_sur_pieux():
     """⚠️ QUATORZE AUTRES DOSSIERS SONT SUR PIEUX BATTUS. La longrine est une
     exception de site — couverture de casier, ancrage profond interdit — et
@@ -80,14 +88,21 @@ def test_sur_pieux_l_acier_descend_jusqu_au_sol():
     assert min(v[2] for v in met["v"]) == pytest.approx(0.0, abs=1e-6)
 
 
+def test_une_longrine_sous_un_poteau_unique_est_refusee():
+    """Ce n'est plus une longrine, c'est une semelle — et la dessiner comme
+    une poutre decrirait un ouvrage qui n'existe pas."""
+    with pytest.raises(ValueError, match="semelle|longrine"):
+        EB.geometrie_tables(_scene(), _MntNul(), _plat,
+                            fondation="longrines", structure="monopieu")
+
+
 # --------------------------------------------------------------------------
 # la longrine elle-meme
 
 
 def test_la_longrine_est_posee_au_sol_et_depasse_de_ce_qu_on_declare():
     """« posees en surface, sans terrassement » : elle ne s'enterre pas."""
-    *_, lo = EB.geometrie_tables(_scene(), _MntNul(), _plat,
-                                 fondation="longrines")
+    *_, lo = _sur_longrines()
     v = np.asarray(lo["v"], float)
     assert v[:, 2].min() == pytest.approx(0.0, abs=1e-6)
     assert v[:, 2].max() == pytest.approx(M.HAUTEUR_LONGRINE, abs=1e-6)
@@ -102,23 +117,24 @@ def test_la_longrine_est_transversale_pas_dans_l_axe_de_la_rangee():
     rangee la ou le dossier n'en veut qu'un pointille — et le defaut ne se
     verrait que sur la vue DP 8, qui prend les rangees de flanc.
     """
-    *_, lo = EB.geometrie_tables(_scene(), _MntNul(), _plat,
-                                 fondation="longrines")
+    *_, lo = _sur_longrines()
     for b in _boites(lo):
         le_long_de_la_rangee = np.ptp(b[:, 0])
         le_long_de_la_pente = np.ptp(b[:, 1])
         assert le_long_de_la_pente > le_long_de_la_rangee
         assert le_long_de_la_rangee == pytest.approx(M.LARGEUR_LONGRINE,
                                                      abs=1e-6)
-        assert le_long_de_la_pente == pytest.approx(
-            PROFONDEUR - 2 * M.RETRAIT_LONGRINE, abs=1e-6)
+        avant, arriere = sorted(M.FRACTIONS_BIPIEU)
+        attendu = (arriere - avant) * PROFONDEUR + 2 * M.DEBORD_LONGRINE
+        assert le_long_de_la_pente == pytest.approx(attendu, abs=1e-6)
+        assert le_long_de_la_pente < PROFONDEUR, (
+            "la poutre porte les poteaux, elle ne couvre pas toute la table")
 
 
 def test_il_y_a_une_longrine_par_cadre_ni_une_par_rangee_ni_une_par_module():
     """1 530 modules de 1,13 m font 1 530 longrines si l'on confond cadre et
     module ; une seule par rangee si l'on confond cadre et rangee."""
-    *_, lo = EB.geometrie_tables(_scene(), _MntNul(), _plat,
-                                 fondation="longrines")
+    *_, lo = _sur_longrines()
     n = len(_boites(lo))
     assert n == max(2, round(L_RANGEE / M.PAS_LONGRINE))
     assert 4 <= n <= 8, f"{n} longrines sur 21 m de rangee"
@@ -131,8 +147,7 @@ def test_la_longrine_suit_le_terrain():
     def pente(x, y):
         return 0.04 * x                      # 4 %, soit 84 cm sur la rangee
 
-    *_, lo = EB.geometrie_tables(_scene(), _MntNul(), pente,
-                                 fondation="longrines")
+    *_, lo = _sur_longrines(sol=pente)
     for b in _boites(lo):
         attendu = pente(float(b[:, 0].mean()), 0.0)
         assert b[:, 2].min() == pytest.approx(attendu, abs=1e-6)
@@ -147,8 +162,7 @@ def test_la_longrine_suit_le_terrain():
 def test_le_poteau_part_du_DESSUS_de_la_longrine():
     """⚠️ SINON ON VOIT LES DEUX. Le pieu descendait au sol ; laisse tel quel,
     il traverserait la longrine et rendrait un pied de 30 cm en double."""
-    _mod, met, _cadre, _lo = EB.geometrie_tables(_scene(), _MntNul(), _plat,
-                                                 fondation="longrines")
+    _mod, met, _cadre, _lo = _sur_longrines()
     assert min(v[2] for v in met["v"]) == pytest.approx(M.HAUTEUR_LONGRINE,
                                                         abs=1e-6)
 
@@ -157,7 +171,7 @@ def test_la_longrine_ne_touche_ni_aux_modules_ni_aux_cadres():
     """La fondation ne doit rien deplacer au-dessus d'elle : le bord bas reste
     a la hauteur du contrat, 1,10 m du SOL — pas 1,10 m de la longrine."""
     a = EB.geometrie_tables(_scene(), _MntNul(), _plat)
-    b = EB.geometrie_tables(_scene(), _MntNul(), _plat, fondation="longrines")
+    b = _sur_longrines()
     for i in (0, 2):                                   # modules, cadres
         assert a[i]["v"] == b[i]["v"]
     # au jeu de 2 mm entre modules pres, qui releve le plan de 4 mm sur la pente

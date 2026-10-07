@@ -165,3 +165,36 @@ def test_la_longrine_deborde_de_chaque_pied_de_ce_que_dit_la_planche():
 def test_une_structure_inconnue_est_refusee_bruyamment():
     with pytest.raises(ValueError, match="structure"):
         _tables(structure="tripieu")
+
+
+def _diagonales(met):
+    """Les membres qui ne sont ni une panne ni un poteau : ils penchent."""
+    v = np.asarray(met["v"], float)
+    return [f for f in met["f"]
+            if 0.2 < np.ptp(v[f][:, 1]) < PROFONDEUR and np.ptp(v[f][:, 2]) > 0.2]
+
+
+def test_le_monopieu_n_a_pas_de_contreventement():
+    """⚠️ ON NE REJOUE PAS QUATORZE MONTAGES POUR UN MEMBRE DE 5 CM. Le
+    triangle n'arrive qu'avec le bipieu, qui est neuf."""
+    assert _diagonales(_tables()[1]) == []
+
+
+def test_le_bipieu_porte_son_triangle_de_contreventement():
+    """Deux diagonales par portique, et deux faces par diagonale."""
+    bi = _tables(structure="bipieu")[1]
+    portiques = len(_pieds(bi)) // 2
+    assert len(_diagonales(bi)) == 4 * portiques
+
+
+def test_les_deux_diagonales_se_rejoignent_au_gousset():
+    """Un triangle qui ne se ferme pas ne tient rien : les deux diagonales
+    montent au MEME point, a mi-rampant, sous la panne."""
+    bi = _tables(structure="bipieu")[1]
+    v = np.asarray(bi["v"], float)
+    p = np.array([q for f in _diagonales(bi) for q in v[f]])
+    sommet = p[p[:, 2] > p[:, 2].max() - 1e-6]
+    assert sommet[:, 1].min() == pytest.approx(
+        M.GOUSSET_RAMPANT * PROFONDEUR, abs=0.05)
+    # et il est SOUS le plan des modules, pas dessus
+    assert sommet[:, 2].max() < BAS + (HAUT - BAS) * M.GOUSSET_RAMPANT

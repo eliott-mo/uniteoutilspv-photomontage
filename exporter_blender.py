@@ -223,6 +223,7 @@ def geometrie_tables(scn, mnt, sol_abs, fondation="pieux", structure="monopieu")
                 zl = sol_abs(c[0], c[1])
                 _boite(longrines, (c[0], c[1], zl), exh, u,
                        M.LARGEUR_LONGRINE / 2, demi, M.HAUTEUR_LONGRINE)
+            colliers = []
             for fr in fractions:
                 haut = pied + pente * fr
                 # le poteau part du DESSUS de sa longrine, sinon on voit les deux
@@ -234,6 +235,17 @@ def geometrie_tables(scn, mnt, sol_abs, fondation="pieux", structure="monopieu")
                     met["f"].append(_quad(met["v"],
                                           [a[0], a[1], zs], [b[0], b[1], zs],
                                           [b[0], b[1], haut[2]], [a[0], a[1], haut[2]]))
+                colliers.append(np.array([haut[0], haut[1],
+                                          zs + (haut[2] - zs) * M.HAUTEUR_COLLIER]))
+            if structure == "bipieu":
+                # le triangle de contreventement, qui tient la table au vent
+                g = pied + pente * M.GOUSSET_RAMPANT - ep
+                dia = np.array([-ex[1], ex[0], 0.0]) * (M.LARGEUR_DIAGONALE / 2)
+                for col in colliers:
+                    for signe in (1, -1):
+                        met["f"].append(_quad(
+                            met["v"], list(g + dia * signe), list(g - dia * signe),
+                            list(col - dia * signe), list(col + dia * signe)))
     return mod, met, cadre, longrines
 
 

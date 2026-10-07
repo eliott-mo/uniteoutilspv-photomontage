@@ -73,6 +73,14 @@ HAUTEUR_LONGRINE = 0.30      # m hors sol — « posee en surface, sans terrasse
 DEBORD_LONGRINE = 0.50       # m dont la poutre deborde de CHAQUE poteau
 FRACTIONS_BIPIEU = (0.22, 0.76)   # les deux files, en fraction du rampant
 
+# Le contreventement d'un portique a deux pieds : un gousset a mi-rampant sous
+# la panne, deux diagonales vers un collier sur chaque poteau. « C'est ce
+# triangle qui tient la table au vent », et c'est aussi lui qui la fait lire
+# comme une structure et non comme un trait sur deux piquets.
+GOUSSET_RAMPANT = 0.50       # position du gousset sur le rampant
+HAUTEUR_COLLIER = 0.42       # du collier sur le poteau, en fraction du hors-sol
+LARGEUR_DIAGONALE = 0.05     # m
+
 # ⚠️ ET LE MONOPIEU, LUI, DIVERGE : `generateur-dp` le pose a 0,60 du rampant,
 # releve sur deux dossiers HOCH (0,66 et 0,52), en refusant explicitement le
 # mi-rampant « commode » qu'on a ici. Le 0,50 n'est pas corrige pour autant :

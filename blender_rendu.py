@@ -352,6 +352,15 @@ def materiaux(reglages=None):
         "beton": MP.beton_peint("beton", _peint(MP.RAL[r.get("ral_poste", "6003")]),
                                 hauteur=r.get("hauteur_poste", 3.0),
                                 usure=r.get("usure", 1.0)),
+        # ⚠️ LA LONGRINE EST DU BETON BRUT, ET ELLE N'EST PAS METALLIQUE. Elle
+        # ne se dessine pas : a 100 m une section de 30 cm fait six pixels,
+        # donc elle se MOYENNE, et du beton clair sur une prairie rase
+        # ECLAIRCIT le pied de chaque rangee. C'est la grandeur a surveiller —
+        # le sens du voile, pas la finesse de l'arete. Le `beton` ci-dessus est
+        # PEINT au RAL du poste : l'employer ici donnerait des longrines vert
+        # olive. Teinte par defaut : un prefabrique deja sali de chantier.
+        "longrine": _mat("longrine", tuple(r.get("longrine_rgb", (158, 156, 148))),
+                         r.get("longrine_rugosite", 0.86), 0.0, 0.0, 0.32),
         "couvertine": _mat("couvertine", MP.COUVERTINE, 0.72, 0.0),
         # fond des creux : ce qu'on voit entre deux lamelles
         "creux": _mat("creux", (26, 27, 24), 0.96, 0.0, 0.0, 0.02),

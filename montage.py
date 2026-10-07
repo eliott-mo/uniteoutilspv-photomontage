@@ -49,6 +49,19 @@ ESPACEMENT_PIEUX = 6.0       # m entre pieux le long d'une table
 LARGEUR_PIEU = 0.12          # m, profile en H vu de face
 FRACTION_PIEU = 0.50         # position de la panne sur la pente, depuis le bord bas
 
+# FONDATIONS SUR LONGRINES. Un pieu se BAT ; sur la couverture finale d'un
+# casier de dechets on ne bat rien, sous peine de percer l'etancheite et le
+# reseau de captage du biogaz. La structure se pose alors sur des longrines
+# beton prefabriquees, lestees, retirees au demantelement.
+#
+# ⚠️ LA LONGRINE EST TRANSVERSALE : elle court dans le sens de la PENTE et
+# porte les deux pieds d'un cadre, alors que le pieu, lui, se repete le long de
+# la rangee. Les deux ne se voient donc pas du meme cote d'une vue : de flanc
+# la longrine fait un pointille sous la rangee, en enfilade elle disparait.
+PAS_LONGRINE = 3.5           # m entre longrines le long de la rangee
+LARGEUR_LONGRINE = 0.35      # m, section vue de bout
+HAUTEUR_LONGRINE = 0.30      # m hors sol — « posee en surface, sans terrassement »
+RETRAIT_LONGRINE = 0.35      # m dont elle s'arrete en deca de chaque bord de table
 HAUTEUR_CLOTURE = 2.0
 PAS_PIQUET = 3.0             # m entre poteaux, mesures sur toute la polyligne
 MAILLE = 0.20                # m, pas du grillage rigide

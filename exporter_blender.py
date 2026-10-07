@@ -58,6 +58,25 @@ def _quad(v, a, b, c, d):
     return [n, n + 1, n + 2, n + 3]
 
 
+def _boite(bloc, centre, ex, ey, demi_x, demi_y, hauteur):
+    """Un pave pose sur `centre`, monte de `hauteur`. Six quads, normales dehors.
+
+    `ex` et `ey` sont unitaires et horizontaux ; le parcours de la base est
+    anti-horaire vu de dessus, et chaque flanc s'extrude de son arete dans cet
+    ordre — c'est ce qui met les normales dehors sans avoir a les calculer.
+    """
+    a, b = np.asarray(ex, float) * demi_x, np.asarray(ey, float) * demi_y
+    c = np.asarray(centre, float)
+    base = [c - a - b, c + a - b, c + a + b, c - a + b]
+    haut = [p + (0.0, 0.0, hauteur) for p in base]
+    bloc["f"].append(_quad(bloc["v"], *[list(p) for p in haut]))
+    bloc["f"].append(_quad(bloc["v"], *[list(p) for p in reversed(base)]))
+    for i in range(4):
+        j = (i + 1) % 4
+        bloc["f"].append(_quad(bloc["v"], list(base[i]), list(base[j]),
+                               list(haut[j]), list(haut[i])))
+
+
 LARGEUR_CADRE = 0.04          # m, aile du cadre aluminium d'un module
 
 
@@ -83,16 +102,37 @@ def portee_scene(scn, E0, N0, mini=PORTEE_MINI, marge=MARGE_PORTEE):
     return max(mini, max(d) + marge) if d else mini
 
 
-def geometrie_tables(scn, mnt, sol_abs):
-    """Modules, cadres aluminium, panne et pieux verticaux.
+#: Les deux facons de poser une structure, et il n'y en a pas de troisieme.
+FONDATIONS = ("pieux", "longrines")
+
+
+def geometrie_tables(scn, mnt, sol_abs, fondation="pieux"):
+    """Modules, cadres aluminium, panne, et le pied : pieux battus ou longrines.
 
     Les CADRES ne sont pas un detail decoratif : vus en rasant le long des
     rangees, chaque rangee masque la suivante et la nappe devient une tache
     uniforme. Ce sont les ailes d'aluminium, plus claires que le verre, qui
     dessinent les lignes entre rangees et rendent la nappe lisible.
+
+    ⚠️ LA FONDATION N'EST PAS UN DETAIL DE CHANTIER, C'EST UNE DECLARATION.
+    Sur la couverture finale d'un casier de dechets, la notice DP interdit
+    l'ancrage profond : « aucun pieu ni ancrage profond n'est prevu afin de ne
+    pas perforer la couverture » (Bray-Saint-Aignan, 45). Rendre des pieux la
+    ou le dossier declare des longrines dessine ce qu'il dit impossible — un
+    defaut qu'aucun controle de pose ne rattrape, parce que la geometrie, elle,
+    est juste.
+
+    La longrine est TRANSVERSALE : un pave pose a plat qui court dans le sens
+    de la pente et porte un cadre, la ou le pieu se repete le long de la
+    rangee. Elle se voit donc de flanc et disparait en enfilade.
     """
+    if fondation not in FONDATIONS:
+        raise ValueError(
+            f"fondation {fondation!r} inconnue : attendu "
+            + " ou ".join(repr(f) for f in FONDATIONS) + ".")
+    sur_longrines = fondation == "longrines"
     mod, met = {"v": [], "f": []}, {"v": [], "f": []}
-    cadre = {"v": [], "f": []}
+    cadre, longrines = {"v": [], "f": []}, {"v": [], "f": []}
     for t in scn.tables:
         q = M._ordonner(t.q)
         b0, b1, h1, h0 = q
@@ -129,20 +169,36 @@ def geometrie_tables(scn, mnt, sol_abs):
         pa1 = b1 + (h1 - b1) * M.FRACTION_PIEU
         ep = np.array([0.0, 0.0, 0.18])
         met["f"].append(_quad(met["v"], list(pa0 - ep), list(pa1 - ep), list(pa1), list(pa0)))
-        # pieux verticaux, a l'aplomb de la panne
+        # poteaux verticaux, a l'aplomb de la panne
         ex = long_vec / L
         lat = np.array([-ex[1], ex[0], 0.0]) * (M.LARGEUR_PIEU / 2)
-        nb = max(2, int(round(L / M.ESPACEMENT_PIEUX)) + 1)
+        if sur_longrines:
+            # l'axe de la longrine est celui de la PENTE, pris au sol
+            av = np.array([pente[0], pente[1], 0.0])
+            prof = float(np.linalg.norm(av))
+            u = av / prof if prof > 1e-9 else np.array([-ex[1], ex[0], 0.0])
+            exh = np.array([ex[0], ex[1], 0.0])
+            # UN CADRE, UNE LONGRINE : le pas est celui du lestage, pas celui
+            # des modules — rien au contrat ne dit ou s'arretent les cadres.
+            nb = max(2, int(round(L / M.PAS_LONGRINE)))
+        else:
+            nb = max(2, int(round(L / M.ESPACEMENT_PIEUX)) + 1)
         for k in range(nb):
             haut = b0 + long_vec * ((k + 0.5) / nb) + pente * M.FRACTION_PIEU
             zs = sol_abs(haut[0], haut[1])
+            if sur_longrines:
+                _boite(longrines, (haut[0], haut[1], zs), exh, u,
+                       M.LARGEUR_LONGRINE / 2,
+                       max(0.10, prof / 2 - M.RETRAIT_LONGRINE),
+                       M.HAUTEUR_LONGRINE)
+                zs += M.HAUTEUR_LONGRINE     # le poteau part du DESSUS, sinon on voit les deux
             for signe in (1, -1):               # deux faces, suffisant a cette echelle
                 a = haut + lat * signe
                 b = haut - lat * signe
                 met["f"].append(_quad(met["v"],
                                       [a[0], a[1], zs], [b[0], b[1], zs],
                                       [b[0], b[1], haut[2]], [a[0], a[1], haut[2]]))
-    return mod, met, cadre
+    return mod, met, cadre, longrines
 
 
 def geometrie_cloture(scn, sol_abs, E0, N0, dmax=300.0, ouvertures=()):
@@ -1071,7 +1127,8 @@ def exporter(num, sortie, pose=None, scn=None, dossier=None):
         """Altitude relative, pour la nappe deja exprimee en coordonnees locales."""
         return float(mnt.altitude(E0 + x, N0 + y)) - z0
 
-    mod, met, cadre = geometrie_tables(scn, mnt, sol_abs)
+    mod, met, cadre, longrines = geometrie_tables(
+        scn, mnt, sol_abs, fondation=pose.get("fondation", "pieux"))
     cartes = {"v": [], "f": [], "uv": []}
     bois_haie = {"v": [], "f": []}
     haie = geometrie_haie(scn, sol_abs, E0, N0,
@@ -1143,6 +1200,10 @@ def exporter(num, sortie, pose=None, scn=None, dossier=None):
             # LE SOL D'ABORD, pour qu'il soit derriere tout le reste a la
             # lecture comme au rendu.
             *([{"materiau": "herbe", **local(herbe)}] if herbe else []),
+            # LA FONDATION AVANT LA STRUCTURE : elle est au sol, et le reste
+            # se dresse dessus.
+            *([{"materiau": "longrine", **local(longrines)}]
+              if longrines["f"] else []),
             {"materiau": "module", **local(mod)},
             {"materiau": "acier", **local(met)},
             {"materiau": "cadre", **local(cadre)},

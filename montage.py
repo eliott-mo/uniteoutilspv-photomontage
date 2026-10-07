@@ -48,6 +48,7 @@ SUR = 3                      # surechantillonnage du calque des volumes
 ESPACEMENT_PIEUX = 6.0       # m entre pieux le long d'une table
 LARGEUR_PIEU = 0.12          # m, profile en H vu de face
 FRACTION_PIEU = 0.50         # position de la panne sur la pente, depuis le bord bas
+
 HAUTEUR_CLOTURE = 2.0
 PAS_PIQUET = 3.0             # m entre poteaux, mesures sur toute la polyligne
 MAILLE = 0.20                # m, pas du grillage rigide
@@ -128,18 +129,40 @@ REFLEX_MAX = 0.16            # plafond de Fresnel, cale sur la charte (voir ci-d
 # ---------------------------------------------------------------- geometrie
 
 def _ordonner(q):
-    """(bas0, bas1, haut1, haut0) : le bord bas porte les deux z les plus faibles.
+    """(bas0, bas1, haut1, haut0) : la PENTE est la ligne de plus grande pente.
+
+    ⚠️ LE BORD BAS N'EST PAS « LES DEUX Z LES PLUS FAIBLES ». Il l'a ete
+    jusqu'au 07/10/2026, et c'est vrai tant que la rangee est de niveau. Des
+    que le terrain descend LE LONG de la rangee de plus que le devers propre
+    de la table, les deux coins les plus bas sont les deux coins du BOUT bas :
+    `argsort` sur z prend alors la rangee pour la pente, et la table ressort
+    tournee d'un quart de tour.
+
+    Constat sur la rangee 7 de Bray-Saint-Aignan (45), un rectangle de
+    167 x 6,92 m sur une couverture de casier qui perd 3,8 m d'un bout a
+    l'autre, contre 1,85 m de devers : `largeur_pente` sortait a 167 m. La
+    trame de modules etait transposee, la panne faisait 6,92 m au milieu de
+    167 m de rangee, deux poteaux la portaient — et le defaut ne devenait
+    criant qu'en posant des longrines, qui donnaient deux poutres beton de
+    166 m en travers du montage.
+
+    LE DISCRIMINANT EST LA RAIDEUR, pas l'altitude : un plan de modules
+    descend de sin(15 deg) = 0,26 par metre dans le sens de la pente, quand le
+    sol d'un casier reamenage en fait 0,02. Les deux directions d'arete ne se
+    confondent donc jamais, meme sur une table presque carree.
 
     ⚠️ ET LA NORMALE MONTE, TOUJOURS. Un module a deux faces tres differentes :
     verre bleu sombre devant, film polymere BLANC derriere. Une table dont la
     normale pointe vers le bas montre son dos a la camera et sort trois fois
     plus claire que ses voisines.
 
-    Or le premier coin bas se choisit par `argsort` sur z, et les deux coins
-    bas d'une table posee a flanc sont a des altitudes voisines : l'ordre
-    bascule d'une table a l'autre, et l'enroulement avec lui. Un plan PVcase,
-    qui ecrit chaque table en quatre LINE independantes, n'impose aucun sens de
-    parcours.
+    Or rien dans l'entree n'impose un sens de parcours : un plan PVcase ecrit
+    chaque table en quatre LINE independantes. Le premier coin bas se
+    choisissait alors par `argsort` sur z, et les deux coins bas d'une table
+    posee a flanc etant a des altitudes voisines, l'ordre basculait d'une table
+    a l'autre et l'enroulement avec lui. Le bord bas se deduit desormais de la
+    pente, mais le quart de tour reste libre : la correction d'enroulement
+    ci-dessous ne disparait pas pour autant.
 
     Mesure du 02/10/2026 sur Joux-la-Ville : 21 des 60 tables avaient leur
     normale vers le bas. 16,6 % des pixels du rendu etaient du dos de module,
@@ -149,13 +172,23 @@ def _ordonner(q):
     matiere, c'etait la geometrie.
     """
     q = np.asarray(q, float)
-    o = np.argsort(q[:, 2])
-    b0, b1 = q[o[0]], q[o[1]]
-    ha, hb = q[o[2]], q[o[3]]
-    if np.linalg.norm(ha - b0) < np.linalg.norm(hb - b0):
-        h0, h1 = ha, hb
-    else:
-        h0, h1 = hb, ha
+    # Les deux voisins du premier sommet, et la diagonale : l'ordre d'arrivee
+    # des sommets n'est pas garanti, quatre LINE independantes n'imposant
+    # aucun sens de parcours.
+    p = q[0]
+    voisins = np.argsort(np.linalg.norm(q - p, axis=1))
+    va, vb = q[voisins[1]] - p, q[voisins[2]] - p
+
+    def _raideur(u):
+        plat = float(np.hypot(u[0], u[1]))
+        return abs(float(u[2])) / plat if plat > 1e-9 else float("inf")
+
+    pente, le_long = ((va, vb) if _raideur(va) >= _raideur(vb) else (vb, va))
+    # Le bord bas est celui des deux bords paralleles a `le_long` qui se
+    # trouve au PIED de la pente ; `vers_le_haut` pointe vers l'autre.
+    pied, vers_le_haut = ((p, pente) if pente[2] >= 0 else (p + pente, -pente))
+    b0, b1 = pied, pied + le_long
+    h0, h1 = b0 + vers_le_haut, b1 + vers_le_haut
     if np.cross(b1 - b0, h0 - b0)[2] < 0:
         # On echange les deux bords : le bas reste le bas, et `h1` reste le
         # coin haut voisin du premier sommet.

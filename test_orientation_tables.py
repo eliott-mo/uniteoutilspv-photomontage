@@ -19,7 +19,10 @@ table posee a flanc — l'ordre bascule d'une table a l'autre, et l'enroulement
 avec lui. Un plan PVcase, qui ecrit chaque table en quatre LINE independantes,
 n'impose aucun sens de parcours.
 """
+import math
+
 import numpy as np
+import pytest
 
 import montage as M
 
@@ -63,3 +66,44 @@ def test_le_bord_bas_reste_le_bord_bas():
         "les deux premiers sommets doivent porter les z les plus faibles")
     assert np.linalg.norm(o[3] - o[0]) < np.linalg.norm(o[2] - o[0]), (
         "le quatrieme sommet est le coin haut voisin du premier")
+
+
+def _rangee_a_flanc(L=167.0, prof=6.92, devers=1.85, chute=3.8):
+    """Une LONGUE rangee sur un terrain qui descend LE LONG de la rangee.
+
+    ⚠️ LE PIEGE : la chute du sol d'un bout a l'autre (3,8 m sur 167 m) depasse
+    le devers propre de la table (1,85 m sur 6,92 m). Les deux coins les plus
+    BAS ne sont alors plus les deux coins du bord bas — ce sont les deux coins
+    du BOUT bas, et `argsort` sur z prend la rangee pour la pente.
+
+    Mesuree sur la rangee 7 de Bray-Saint-Aignan (45), ou le contrat donne un
+    rectangle de 167 x 6,92 m. La table y ressortait avec `largeur_pente`
+    167 m : trame de modules transposee, une seule panne de 6,92 m au milieu
+    de 167 m de rangee, deux poteaux pour la porter — et, des qu'on pose des
+    longrines, deux poutres beton de 166 m en travers du montage.
+    """
+    return np.array([[0.0, 0.0,  10.0],
+                     [L,   0.0,  10.0 - chute],
+                     [L,   prof, 10.0 - chute + devers],
+                     [0.0, prof, 10.0 + devers]], float)
+
+
+def test_le_bord_bas_d_une_longue_rangee_a_flanc_est_le_bord_LONG():
+    o = M._ordonner(_rangee_a_flanc())
+    assert np.linalg.norm(o[1] - o[0]) > np.linalg.norm(o[3] - o[0]), (
+        "le bord bas doit etre le bord LONG de la rangee, pas sa profondeur")
+
+
+def test_la_pente_d_une_longue_rangee_a_flanc_est_la_ligne_de_plus_grande_pente():
+    """La pente d'un plan de modules se reconnait a sa RAIDEUR : 15 deg, soit
+    0,26 de denivele par metre, quand un terrain de casier en fait 0,02."""
+    o = M._ordonner(_rangee_a_flanc())
+    pente = o[3] - o[0]
+    assert np.hypot(pente[0], pente[1]) == pytest.approx(6.92, abs=0.01)
+    raideur = abs(pente[2]) / np.hypot(pente[0], pente[1])
+    assert raideur == pytest.approx(math.sin(math.radians(15.0)), abs=0.01)
+
+
+def test_une_longue_rangee_a_flanc_garde_sa_normale_en_l_air():
+    for q in (_rangee_a_flanc(), _rangee_a_flanc()[::-1]):
+        assert _nz(q) > 0

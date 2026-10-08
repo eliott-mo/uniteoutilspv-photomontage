@@ -131,3 +131,32 @@ def test_le_rayon_du_capteur_est_un_plancher_et_non_un_plafond():
     v = np.asarray(petit["v"], float)
     assert np.hypot(v[:, 0], v[:, 1]).max() >= EB.RAYON_SOL - 20.0, (
         "une scene proche ne doit pas retrecir le capteur sous son plancher")
+
+
+def test_le_capteur_dombre_passe_sous_les_surfaces_dures():
+    """⚠️ SINON IL EFFACE LA PISTE, et pas localement : en visee rasante un
+    obstacle qui depasse d'un centimetre masque tout ce qui est derriere lui.
+
+    Mesure du 08/10/2026, Sarnois vue 11, bande 7-12 m : la grave rendait un
+    alpha moyen de 0,155 ; le capteur retire, 0,985. Le bloc rendu SEUL donnait
+    123 623 px pleinement opaques — la geometrie et le materiau etaient bons,
+    c'est le capteur qui passait devant.
+
+    Le capteur echantillonne le MNT au pas de `PAS_SOL` et interpole DROIT :
+    sa corde repasse au-dessus du terrain de 2,8 cm au neuvieme decile et
+    jusqu'a 7,5 cm. Les surfaces dures, elles, ne sont qu'a 4 cm.
+    """
+    import exporter_blender as EB
+    import ouvrages_techniques as OT
+
+    # un terrain bombe, pour que la corde de la maille passe au-dessus
+    def sol(x, y):
+        return -0.004 * (x * x + y * y) ** 0.5
+
+    v = np.asarray(EB.capteur_ombre(sol, rayon=60.0, pas=EB.PAS_SOL)["v"], float)
+    corde = v[:, 2] - np.array([sol(x, y) for x, y in v[:, :2]])
+    assert corde.max() <= -EB.JEU_CAPTEUR + 1e-9, (
+        f"le capteur devrait etre enfonce de {EB.JEU_CAPTEUR} m, il remonte a {corde.max():+.3f}")
+    assert EB.JEU_CAPTEUR > OT.EPAISSEUR_SURFACE, (
+        f"le jeu du capteur ({EB.JEU_CAPTEUR} m) ne couvre pas l'epaisseur des "
+        f"surfaces dures ({OT.EPAISSEUR_SURFACE} m) : la piste repassera dessous")

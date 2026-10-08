@@ -35,6 +35,29 @@ HERE = Path(__file__).resolve().parent
 DOSSIER = HERE / "exemples" / "sarnois-B" / "reportage-BE"
 
 PAS_SOL = 6.0                 # m, maille du capteur d'ombre
+
+#: De combien le capteur d'ombre est ENFONCE sous le terrain, en metres.
+#:
+#: ⚠️⚠️ SANS CE JEU, LE CAPTEUR D'OMBRE EFFACE LA PISTE. Il echantillonne le
+#: MNT tous les `PAS_SOL` metres et interpole DROIT entre ses noeuds : la corde
+#: repasse au-dessus du terrain reel de 2,8 cm au neuvieme decile et jusqu'a
+#: 7,5 cm (mesure du 08/10/2026 sur Sarnois, 4 000 tirages a moins de 150 m).
+#: Or les surfaces dures ne sont posees qu'a `EPAISSEUR_SURFACE` = 4 cm. La
+#: marge est donc de l'ordre du centimetre, et elle ne tient pas.
+#:
+#: ⚠️ ET L'ERREUR N'EST PAS LOCALE : EN VISEE RASANTE, UN OBSTACLE QUI DEPASSE
+#: D'UN CENTIMETRE MASQUE TOUT CE QUI EST DERRIERE LUI le long du rayon. C'est
+#: pourquoi le defaut ne se lit pas comme des taches mais comme une disparition
+#: complete. Mesure sur la vue 11 de Sarnois, bande 7-12 m : la grave rendait
+#: un alpha moyen de 0,155 ; le capteur retire, 0,985 — et le bloc rendu SEUL
+#: donnait 123 623 px pleinement opaques, teinte (134, 125, 102). Le chef de
+#: projet a vu « la piste n'est pas dessinee », et elle ne l'etait en effet sur
+#: aucun montage.
+#:
+#: Le capteur est INVISIBLE : l'enfoncer ne coute que le deplacement des ombres
+#: qu'il recoit, soit 10 cm — 14 px a 7 m, 2 px a 50 m, rien au-dela. Et la ou
+#: il y a une piste, c'est la grave elle-meme qui recoit l'ombre, pas lui.
+JEU_CAPTEUR = 0.10
 #: ⚠️ PLANCHER, PAS PLAFOND. Ce rayon etait un PLAFOND code en dur, et il
 #: tronquait le capteur d'ombre a 260 m quand les ouvrages vont plus loin.
 #: Mesure du 03/10/2026, Saint-Aubin vue 4 : les modules s'etendent de 152 a
@@ -559,10 +582,19 @@ def sol_du_site(scn, sol_abs, marge=6.0, verbose=True, durs=None):
     return bloc if bloc["f"] else None
 
 
-def capteur_ombre(sol_rel, rayon=RAYON_SOL, pas=PAS_SOL):
-    """Nappe de terrain qui ne sert qu'a recevoir les ombres."""
+def capteur_ombre(sol_rel, rayon=RAYON_SOL, pas=PAS_SOL, jeu=JEU_CAPTEUR):
+    """Nappe de terrain qui ne sert qu'a recevoir les ombres.
+
+    ⚠️ ELLE EST ENFONCEE DE `jeu` SOUS LE TERRAIN. Voir `JEU_CAPTEUR` : sans
+    cela sa corde repasse au-dessus des surfaces dures, posees a 4 cm, et les
+    efface entierement en visee rasante.
+    """
     sol = {"v": [], "f": []}
     n = int(rayon / pas)
+
+    def z(x, y):
+        return sol_rel(x, y) - jeu
+
     for i in range(-n, n):
         for j in range(-n, n):
             x0, y0 = i * pas, j * pas
@@ -570,8 +602,8 @@ def capteur_ombre(sol_rel, rayon=RAYON_SOL, pas=PAS_SOL):
             if math.hypot(x0, y0) > rayon:
                 continue
             sol["f"].append(_quad(sol["v"],
-                                  [x0, y0, sol_rel(x0, y0)], [x1, y0, sol_rel(x1, y0)],
-                                  [x1, y1, sol_rel(x1, y1)], [x0, y1, sol_rel(x0, y1)]))
+                                  [x0, y0, z(x0, y0)], [x1, y0, z(x1, y0)],
+                                  [x1, y1, z(x1, y1)], [x0, y1, z(x0, y1)]))
     return sol
 
 

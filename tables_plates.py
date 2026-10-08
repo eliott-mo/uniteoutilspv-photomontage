@@ -56,6 +56,26 @@ JEU_MAX = 0.10
 #: standard UNITe, celui que le generateur applique en l'absence de tableau.
 POINT_BAS_DEFAUT = 1.10
 
+#: Au-dela de ce rapport entre les deux cotes d'un bloc, le GRAND cote est la
+#: rangee, et aucun azimut declare ne peut dire le contraire.
+#:
+#: ⚠️ PARCE QUE `azimut_rangees_l93_deg` N'EST PAS TOUJOURS CE QU'IL DIT. Releve
+#: le 08/10/2026 sur trois contrats, il recopie `orientation_insert_dxf_deg` —
+#: la rotation de l'insert HelioScope : Bray -0,47 pour 0,0 ; Boisne -2,05 pour
+#: 0,0 ; Sarnois 29,21 pour 30,0. Tant que l'insert n'est pas tourne, la valeur
+#: coincide par chance avec la pente et tout marche. Des qu'il l'est, elle ne
+#: designe plus rien : a Sarnois elle tombe a 31,6 degres de la rangee et a
+#: 58,4 de la pente, et le test d'ecart choisit la rangee.
+#:
+#: Le prix, mesure : des blocs de 130,8 x 2,2 m rendus avec 145 m de rampant,
+#: 61,5 m de denivele et des tables a 64,9 m au-dessus du sol pour 1,5
+#: declares. Rien ne le signalait — `lecture_contrat.lire` passait, le montage
+#: aurait rendu.
+#:
+#: Trois vaut mieux qu'un seuil serre : une table presque carree — Gannay fait
+#: 6,87 x 6,93 m — doit rester tranchee par l'azimut, lui seul sait le faire.
+RAPPORT_RANGEE_EVIDENTE = 3.0
+
 #: Azimut vers lequel la table descend. Le chef de projet l'a pose ainsi le
 #: 24/09/2026 : « le bord bas est toujours plus au sud que le bord haut, les
 #: tables sont tournees vers le sud, donc forcement SE, S ou SO ». On garde de
@@ -182,7 +202,7 @@ def reconstruire(modules, parametres, sol, jeu=JEU_MAX, verbose=True):
     cap_rangees = float(cap_rangees) if cap_rangees is not None else None
 
     groupes = blocs_contigus(modules, jeu)
-    tables, refusees = [], 0
+    tables, refusees, renverses = [], 0, 0
     for idx in groupes:
         pts = np.vstack([np.asarray(modules[i], float)[:, :2] for i in idx])
         r = _rectangle(pts)
@@ -208,6 +228,12 @@ def reconstruire(modules, parametres, sol, jeu=JEU_MAX, verbose=True):
                 u, v, long_u, long_v = v, u, long_v, long_u
         elif long_v > long_u:
             u, v, long_u, long_v = v, u, long_v, long_u
+        # ⚠️ ET LA GEOMETRIE A LE DERNIER MOT. Voir `RAPPORT_RANGEE_EVIDENTE` :
+        # un bloc nettement plus long que profond a sa rangee sur le grand
+        # cote, quoi qu'en dise le contrat.
+        if long_v > RAPPORT_RANGEE_EVIDENTE * long_u:
+            u, v, long_u, long_v = v, u, long_v, long_u
+            renverses += 1
         try:
             q = _quad_3d(centre, u, v, long_u, long_v, sol, point_bas,
                          inclinaison)
@@ -219,6 +245,12 @@ def reconstruire(modules, parametres, sol, jeu=JEU_MAX, verbose=True):
             mods.get("longueur_projetee_m") or long_v))))
         tables.append(lecture_dxf.Table(q=q, rows=rangs, cols=cols))
 
+    if renverses:
+        print(f"  ! azimut des rangees du contrat IGNORE sur {renverses} bloc(s) "
+              f"sur {len(groupes)} : il y designait comme pente un cote plus de "
+              f"{RAPPORT_RANGEE_EVIDENTE:.0f} fois plus long que l'autre. "
+              f"`azimut_rangees_l93_deg` vaut {cap_rangees:.2f} deg — verifier "
+              f"qu'il ne recopie pas la rotation de l'insert HelioScope.")
     if refusees:
         raise ErreurPente(
             f"{refusees} bloc(s) sur {len(groupes)} n'ont aucun bord qui "

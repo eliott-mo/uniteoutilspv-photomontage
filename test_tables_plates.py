@@ -150,3 +150,51 @@ def test_sans_inclinaison_au_contrat_on_refuse():
     p["modules"]["inclinaison_deg"] = 0.0
     with pytest.raises(TP.ErreurPente, match="inclinaison"):
         TP.reconstruire(mods, p, lambda x, y: 200.0, verbose=False)
+
+
+# --------------------------------------------------------------------------
+# quand l'azimut declare contredit la geometrie
+
+
+def _rangee_longue(cap_rangee=60.8, n=115):
+    """Une rangee d'un seul module de profondeur, longue de 130 m.
+
+    C'est la forme reelle des blocs de Sarnois (60) : 230 modules, 130,8 m sur
+    l'axe 60,8 degres et 2,2 m sur l'axe 150,8. Le grand cote EST la rangee,
+    et aucun azimut declare ne peut dire le contraire.
+    """
+    return _bandeau((621800.0, 6954400.0), cap_rangee, n, 1,
+                    larg=1.134, prof=2.234, joint=0.012)
+
+
+def test_un_azimut_declare_ne_peut_pas_faire_du_grand_cote_une_pente():
+    """⚠️ LE DEFAUT NE SE VOYAIT PAS : il sortait des tables, simplement
+    absurdes. Mesure du 08/10/2026 sur le contrat de Sarnois, qui declare
+    `azimut_rangees_l93_deg = 29,21` — la rotation de l'insert HelioScope (30
+    deg) et non l'azimut des rangees. Le test d'ecart choisissait alors la
+    RANGEE comme pente : rampant de 145 m, denivele de 61,5 m, et des tables a
+    64,9 m au-dessus du sol pour 1,5 declares.
+    """
+    mods = _rangee_longue()
+    p = _params(inclinaison=25.0, cap_rangees=29.21, point_bas=1.5,
+                projetee=2.234)
+    tables = TP.reconstruire(mods, p, lambda x, y: 190.0, verbose=False)
+    assert tables, "aucune table reconstruite"
+    for t in tables:
+        q = np.asarray(t.q, float)
+        assert (q[:, 2] - 190.0).min() == pytest.approx(1.5, abs=0.05)
+        assert (q[:, 2] - 190.0).max() < 4.0, (
+            f"table haute de {(q[:,2]-190.0).max():.1f} m : la rangee a ete "
+            f"prise pour la pente")
+        assert t.largeur_pente < 10.0, (
+            f"rampant de {t.largeur_pente:.1f} m pour deux modules")
+
+
+def test_un_azimut_declare_juste_reste_suivi():
+    """Le garde-fou ne doit pas defaire ce que l'azimut sait faire : sur une
+    table PRESQUE CARREE, lui seul separe la rangee de la profondeur."""
+    mods = _bandeau((621800.0, 6954400.0), 90.0, 6, 3)
+    p = _params(cap_rangees=0.436)
+    tables = TP.reconstruire(mods, p, lambda x, y: 190.0, verbose=False)
+    assert tables
+    assert _azimut_normale(tables[0]) == pytest.approx(180.0, abs=5.0)

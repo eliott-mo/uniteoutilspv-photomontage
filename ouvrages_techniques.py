@@ -1189,7 +1189,44 @@ def ouvrages(scn, sol_abs, E0, N0, parametres=None, dmax=400.0, verbose=True,
             hors_eau = surelevation if quoi in SURELEVABLES else 0.0
             zdalle = z + hors_eau
 
+            def _ouvrir_la_cloture(LL, ll):
+                """⚠️ UN OUVRAGE POSE SUR LA CLOTURE LA COUPE.
+
+                Un poste de livraison n'est pas derriere l'enceinte : il est
+                DEDANS, la cloture vient mourir sur ses deux pignons. Monte
+                sans rien dire au grillage, celui-ci lui passe devant et on lit
+                une nappe de maille en travers du local. Le chef de projet l'a
+                vu sur Boisne vue 9, le 09/10/2026 : « retirer la cloture qui
+                se trouve devant le poste, qu'elle vienne juste se caler sur
+                les extremites ».
+
+                C'est le meme mecanisme que pour un portail — une ouverture en
+                SEGMENT, pas un disque — et la meme marge de pose de 0,20 m.
+                Seule change la longueur : celle de l'ouvrage PROJETEE sur la
+                direction de la cloture, puisque le local n'est pas forcement
+                parallele a elle.
+                """
+                proche, cap = math.inf, None
+                for c in scn.lignes.get("cloture", []):
+                    p = np.asarray([(float(x), float(y)) for x, y, *_ in c["pts"]], float)
+                    for i in range(len(p) - 1):
+                        u, w = p[i], p[i + 1]
+                        uw = w - u
+                        L2 = float(uw @ uw)
+                        t = 0.0 if L2 == 0 else max(0.0, min(
+                            1.0, float((np.array([E, N]) - u) @ uw) / L2))
+                        d = float(np.hypot(*(u + uw * t - [E, N])))
+                        if d < proche:
+                            proche = d
+                            cap = math.degrees(math.atan2(uw[0], uw[1]))
+                if cap is None or proche > max(LL, ll) / 2 + 0.5:
+                    return          # l'ouvrage ne touche pas l'enceinte
+                r = math.radians(ang - cap)
+                demi = abs(LL / 2 * math.cos(r)) + abs(ll / 2 * math.sin(r))
+                ouvertures.append((E, N, demi + 0.20, cap))
+
             def _pose(nom, LL, ll):
+                _ouvrir_la_cloture(LL, ll)
                 t = math.radians(ang)
                 ux, uy = math.sin(t), math.cos(t)
                 registre.append({

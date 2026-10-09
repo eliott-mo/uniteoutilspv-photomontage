@@ -1253,9 +1253,18 @@ def exporter(num, sortie, pose=None, scn=None, dossier=None):
         structure=pose.get("structure", "monopieu"))
     cartes = {"v": [], "f": [], "uv": []}
     bois_haie = {"v": [], "f": []}
-    haie = geometrie_haie(scn, sol_abs, E0, N0,
-                          hauteur=pose.get("hauteur_haie", M.HAUTEUR_HAIE),
-                          cartes=cartes, bois=bois_haie)
+    # ⚠️ LA HAIE PAYSAGERE SE MONTE OU NE SE MONTE PAS, ET C'EST UNE DECISION.
+    # Elle masque beaucoup : mesure du 09/10/2026 sur Boisne vue 9, rendue a
+    # 2,00 m elle cache 68 % de la nappe. Une vue qui ne montre le parc que
+    # derriere son ecran a maturite flatte le projet, et c'est ce qu'on
+    # reproche a un montage. On fournit donc les deux etats, et la pose dit
+    # lequel : `haie_paysagere: false` pour la vue sans ecran.
+    haie = (geometrie_haie(scn, sol_abs, E0, N0,
+                           hauteur=pose.get("hauteur_haie", M.HAUTEUR_HAIE),
+                           cartes=cartes, bois=bois_haie)
+            if pose.get("haie_paysagere", True) else None)
+    if haie is None:
+        print("  haie paysagere ECARTEE : la pose porte haie_paysagere=false")
     import ouvrages_techniques as OT
     portee = pose.get("portee_m") or portee_scene(scn, E0, N0)
     tech, ouvertures, registre = OT.ouvrages(scn, sol_abs, E0, N0,
@@ -1340,9 +1349,9 @@ def exporter(num, sortie, pose=None, scn=None, dossier=None):
             *([{"materiau": "laine", **local(moutons["laine"])},
                {"materiau": "tete_mouton", **local(moutons["tete"])}]
               if moutons else []),
-            {"materiau": "haie", **local(haie)},
-            {"materiau": "feuillage", **local(cartes)},
-            {"materiau": "branche", **local(bois_haie)},
+            *([{"materiau": "haie", **local(haie)},
+               {"materiau": "feuillage", **local(cartes)},
+               {"materiau": "branche", **local(bois_haie)}] if haie else []),
             *[{"materiau": k, **local(v)} for k, v in sorted(tech.items())],
             {"materiau": "sol_ombre", **sol},
         ],

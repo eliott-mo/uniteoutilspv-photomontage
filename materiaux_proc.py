@@ -72,6 +72,14 @@ RAL = {
     "6032": (59, 170, 114),    # vert de securite - citerne, un seul dossier
     "6011": (104, 130, 91),    # vert reseda - CITERNE SOUPLE, releve sur la
                                # planche PC5 « CITERNE ~ 120 m3 » fournie
+    # ⚠️ CELLE-CI N'EST PAS MESUREE, ET C'EST LA SEULE. Les autres sont les
+    # aplats traces dans les elevations des PC5 HOCH ; aucun de ces dix-neuf
+    # dossiers ne cite le 6005. Il entre ici parce que la notice DP de
+    # Boisne-la-Tude le DECLARE — « les batiments techniques seront revetus
+    # d'une teinte verte de type RAL 6005 » — et la valeur est donc celle du
+    # nuancier, pas celle d'une planche. A remplacer par un releve des qu'un
+    # dossier en portera un.
+    "6005": (23, 54, 46),      # vert mousse - DECLARE a Boisne, valeur nuancier
 }
 
 # Couvertine : les PC5 la tracent systematiquement PLUS CLAIRE que le corps et

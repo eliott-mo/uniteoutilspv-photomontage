@@ -77,11 +77,14 @@ PAS_SOL = 2.0
 #: qu'il recoit, soit 29 px a 7 m et 4 px a 50 m. Et la ou il y a une piste,
 #: c'est la grave elle-meme qui recoit l'ombre, pas lui.
 #:
-#: ⚠️ 0,10 m N'A PAS SUFFI, et c'est pourquoi `PAS_SOL` est descendu a 2 m en
-#: meme temps : le defaut n'est pas seulement une corde trop haute, c'est une
-#: indetermination de rayon en visee rasante. Voir `PAS_SOL` pour la mesure des
-#: cinq combinaisons.
-JEU_CAPTEUR = 0.20
+#: ⚠️ ET IL EST REDESCENDU A 5 cm DEPUIS QUE LE CAPTEUR EST PERCE. Enfonce de
+#: 0,20 m il degageait bien la piste, mais il deplacait toutes les ombres
+#: portees sur le sol de la photo — 0,50 m de decalage lateral sous un soleil a
+#: 21,7 deg, une vingtaine de pixels a trente metres, et le local technique
+#: paraissait leviter. La separation se fait maintenant EN PLAN (voir `trous`
+#: dans `capteur_ombre`) et non plus en hauteur ; il ne reste qu'a ecarter les
+#: deux nappes la ou elles se jouxtent.
+JEU_CAPTEUR = 0.05
 #: ⚠️ PLANCHER, PAS PLAFOND. Ce rayon etait un PLAFOND code en dur, et il
 #: tronquait le capteur d'ombre a 260 m quand les ouvrages vont plus loin.
 #: Mesure du 03/10/2026, Saint-Aubin vue 4 : les modules s'etendent de 152 a
@@ -606,12 +609,23 @@ def sol_du_site(scn, sol_abs, marge=6.0, verbose=True, durs=None):
     return bloc if bloc["f"] else None
 
 
-def capteur_ombre(sol_rel, rayon=RAYON_SOL, pas=PAS_SOL, jeu=JEU_CAPTEUR):
+def capteur_ombre(sol_rel, rayon=RAYON_SOL, pas=PAS_SOL, jeu=JEU_CAPTEUR,
+                  trous=None):
     """Nappe de terrain qui ne sert qu'a recevoir les ombres.
 
-    ⚠️ ELLE EST ENFONCEE DE `jeu` SOUS LE TERRAIN. Voir `JEU_CAPTEUR` : sans
-    cela sa corde repasse au-dessus des surfaces dures, posees a 4 cm, et les
-    efface entierement en visee rasante.
+    ⚠️ ELLE EST PERCEE SOUS LES SURFACES DURES, ET C'EST LA VRAIE REPONSE. Le
+    capteur et la grave sont deux nappes quasi paralleles a quelques
+    centimetres : en visee rasante le moteur ne les departage plus, et le
+    capteur — qui est transparent — efface la piste. On l'a d'abord ENFONCE de
+    20 cm, ce qui marchait, mais deplacait toutes les ombres portees sur le sol
+    de la photo : 0,20 m sous un soleil a 21,7 deg, c'est 0,50 m de decalage
+    lateral, une vingtaine de pixels a trente metres, et le chef de projet a vu
+    le local technique « leviter », son ombre decollee de son pied.
+
+    On ne les separe donc plus en hauteur mais en PLAN : la ou il y a une
+    surface dure, le capteur n'existe pas, et c'est la grave elle-meme qui
+    recoit l'ombre — a sa vraie altitude. `jeu` retombe a quelques centimetres,
+    de quoi ecarter les deux nappes la ou elles se jouxtent encore.
     """
     sol = {"v": [], "f": []}
     n = int(rayon / pas)
@@ -624,6 +638,9 @@ def capteur_ombre(sol_rel, rayon=RAYON_SOL, pas=PAS_SOL, jeu=JEU_CAPTEUR):
             x0, y0 = i * pas, j * pas
             x1, y1 = x0 + pas, y0 + pas
             if math.hypot(x0, y0) > rayon:
+                continue
+            if trous is not None and trous.intersects(
+                    __import__("shapely").geometry.box(x0, y0, x1, y1)):
                 continue
             sol["f"].append(_quad(sol["v"],
                                   [x0, y0, z(x0, y0)], [x1, y0, z(x1, y0)],
@@ -1247,7 +1264,13 @@ def exporter(num, sortie, pose=None, scn=None, dossier=None):
     bois, grillage = geometrie_cloture(scn, sol_abs, E0, N0, dmax=portee,
                                        ouvertures=ouvertures)
     # ⚠️ LE CAPTEUR D'OMBRE DOIT COUVRIR TOUT CE QUI EST RENDU. Voir RAYON_SOL.
-    sol = capteur_ombre(sol_rel, rayon=max(RAYON_SOL, portee))
+    # ⚠️ LE CAPTEUR EST PERCE SOUS LES SURFACES DURES : voir `capteur_ombre`.
+    # Les polygones viennent en L93, le capteur travaille en local.
+    from shapely.affinity import translate as _translate
+    from shapely.ops import unary_union as _union
+    _durs = OT._polygones_durs(scn, E0, N0, portee)
+    _trous = (_translate(_union(_durs), xoff=-E0, yoff=-N0) if _durs else None)
+    sol = capteur_ombre(sol_rel, rayon=max(RAYON_SOL, portee), trous=_trous)
     # ⚠️ LE SOL DU SITE NE DOIT PAS RECOUVRIR LES SURFACES DURES : coplanaires
     # et au meme z, elles se battent pour chaque pixel. Voir `decouper_sol`.
     herbe = (sol_du_site(scn, sol_abs,

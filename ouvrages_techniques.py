@@ -1222,10 +1222,20 @@ def ouvrages(scn, sol_abs, E0, N0, parametres=None, dmax=400.0, verbose=True,
                         L2 = float(uw @ uw)
                         if L2 < 1e-9:
                             continue
-                        s = max(0.0, min(1.0, float((np.array([E, N]) - u) @ uw) / L2))
-                        q = u + uw * s
-                        if float(np.hypot(*(q - [E, N]))) > seuil:
+                        # ⚠️ DEUX PROJECTIONS, ET IL FAUT LES DEUX. Celle
+                        # BORNEE au segment dit si le brin passe pres de
+                        # l'ouvrage ; celle sur la DROITE PORTEE dit ou centrer
+                        # l'ouverture. Les confondre decale le centre des que le
+                        # brin s'arrete avant la perpendiculaire — ce qui est le
+                        # cas des son angle. Mesure du 09/10/2026, Boisne vue 9 :
+                        # le pignon sud du poste tombait sur une fin de brin, le
+                        # centre glissait de 1,26 m a l'est, et l'ouverture
+                        # emportait le piquet suivant, pourtant hors emprise.
+                        s = float((np.array([E, N]) - u) @ uw) / L2
+                        if float(np.hypot(*(u + uw * max(0.0, min(1.0, s))
+                                            - [E, N]))) > seuil:
                             continue
+                        q = u + uw * s          # sur la droite portee
                         cap = math.degrees(math.atan2(uw[0], uw[1]))
                         r = math.radians(ang - cap)
                         demi = abs(LL / 2 * math.cos(r)) + abs(ll / 2 * math.sin(r))

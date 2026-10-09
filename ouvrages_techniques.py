@@ -1229,7 +1229,13 @@ def ouvrages(scn, sol_abs, E0, N0, parametres=None, dmax=400.0, verbose=True,
                         cap = math.degrees(math.atan2(uw[0], uw[1]))
                         r = math.radians(ang - cap)
                         demi = abs(LL / 2 * math.cos(r)) + abs(ll / 2 * math.sin(r))
-                        ouvertures.append((float(q[0]), float(q[1]), demi + 0.20, cap))
+                        # ⚠️ ET LE TRAVERS EST CELUI DE L'OUVRAGE, pas le metre
+                        # d'un portail : sinon l'ouverture d'un brin deborde sur
+                        # le brin voisin et emporte une travee qui n'a rien a
+                        # faire la. Voir `_ouvert` dans `geometrie_cloture`.
+                        trav = abs(LL / 2 * math.sin(r)) + abs(ll / 2 * math.cos(r))
+                        ouvertures.append((float(q[0]), float(q[1]),
+                                           demi + 0.20, cap, trav + 0.20))
 
             def _pose(nom, LL, ll):
                 _ouvrir_la_cloture(LL, ll)

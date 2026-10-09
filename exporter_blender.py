@@ -329,11 +329,22 @@ def geometrie_cloture(scn, sol_abs, E0, N0, dmax=300.0, ouvertures=()):
         for o in ouvertures:
             if len(o) >= 4:
                 e, n, demi, cap = o[0], o[1], o[2], o[3]
+                # ⚠️ LE TRAVERS AUSSI SE DECLARE, quand l'ouverture n'est pas
+                # celle d'un portail. Un portail est pose SUR l'enceinte : un
+                # metre de tolerance laterale suffit. Un local se tient a cote,
+                # et l'enceinte en fait le tour — il faut alors que l'ouverture
+                # ait l'EMPRISE de l'ouvrage dans les deux sens, sans quoi elle
+                # deborde. Mesure du 09/10/2026, Boisne vue 9 : le piquet a
+                # 1,0 m du pignon sud du poste, pourtant hors de son emprise,
+                # tombait dans l'ouverture du brin voisin et la travee de droite
+                # disparaissait — « on ne voit plus du tout de cloture a droite
+                # du poste, il manque une travee ».
+                travers = o[4] if len(o) >= 5 else LARGEUR_OUVERTURE
                 ca, sa = math.cos(math.radians(cap)), math.sin(math.radians(cap))
                 dx, dy = x - e, y - n
                 le_long = dx * sa + dy * ca          # cap compas : (sin, cos)
                 en_travers = dx * ca - dy * sa
-                if abs(le_long) < demi and abs(en_travers) < LARGEUR_OUVERTURE:
+                if abs(le_long) < demi and abs(en_travers) < travers:
                     return True
             else:
                 e, n, r = o[0], o[1], o[2]

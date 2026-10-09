@@ -34,7 +34,26 @@ from camera import Camera
 HERE = Path(__file__).resolve().parent
 DOSSIER = HERE / "exemples" / "sarnois-B" / "reportage-BE"
 
-PAS_SOL = 6.0                 # m, maille du capteur d'ombre
+#: Maille du capteur d'ombre, en metres.
+#: ⚠️ 6 m NE SUFFIT PAS, ET LE DEFAUT EST UNE INDETERMINATION DE RAYON. En
+#: visee rasante, deux surfaces quasi paralleles separees de quelques
+#: centimetres ne se departagent plus de facon fiable sur un maillage de 400 m
+#: de portee : le moteur attrape tantot l'une tantot l'autre, et le capteur —
+#: qui est transparent — gagne une fois sur deux. Mesure du 09/10/2026 sur
+#: Sarnois vue 11, bande 7-12 m, grave et capteur SEULS en scene :
+#:
+#:     jeu 0,10 / pas 6 m : 41,2 % de la piste transparente
+#:     jeu 0,10 / pas 2 m : 26,9 %
+#:     jeu 0,30 / pas 3 m : 18,7 %
+#:     jeu 0,20 / pas 2 m : 18,9 %
+#:     jeu 0,40 / pas 6 m : 18,7 %
+#:
+#: 18,7 % est le PLANCHER : ce sont les lignes qui, dans la fenetre mesuree,
+#: sont au-dessus de la piste. Deux reglages y arrivent ; on prend celui qui
+#: enfonce le moins le capteur, parce que c'est l'enfoncement qui deplace les
+#: ombres portees sur le sol de la PHOTO — 0,20 m valent 29 px a 7 m et 4 px a
+#: 50 m, contre 57 px et 8 px pour 0,40 m.
+PAS_SOL = 2.0
 
 #: De combien le capteur d'ombre est ENFONCE sous le terrain, en metres.
 #:
@@ -55,9 +74,14 @@ PAS_SOL = 6.0                 # m, maille du capteur d'ombre
 #: aucun montage.
 #:
 #: Le capteur est INVISIBLE : l'enfoncer ne coute que le deplacement des ombres
-#: qu'il recoit, soit 10 cm — 14 px a 7 m, 2 px a 50 m, rien au-dela. Et la ou
-#: il y a une piste, c'est la grave elle-meme qui recoit l'ombre, pas lui.
-JEU_CAPTEUR = 0.10
+#: qu'il recoit, soit 29 px a 7 m et 4 px a 50 m. Et la ou il y a une piste,
+#: c'est la grave elle-meme qui recoit l'ombre, pas lui.
+#:
+#: ⚠️ 0,10 m N'A PAS SUFFI, et c'est pourquoi `PAS_SOL` est descendu a 2 m en
+#: meme temps : le defaut n'est pas seulement une corde trop haute, c'est une
+#: indetermination de rayon en visee rasante. Voir `PAS_SOL` pour la mesure des
+#: cinq combinaisons.
+JEU_CAPTEUR = 0.20
 #: ⚠️ PLANCHER, PAS PLAFOND. Ce rayon etait un PLAFOND code en dur, et il
 #: tronquait le capteur d'ombre a 260 m quand les ouvrages vont plus loin.
 #: Mesure du 03/10/2026, Saint-Aubin vue 4 : les modules s'etendent de 152 a

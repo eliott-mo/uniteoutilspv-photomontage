@@ -330,7 +330,20 @@ def materiaux(reglages=None):
              # sursaturee n'est pas une couleur, c'est la COMPENSATION de ce
              # que l'eclairage retire. La clarte, elle, ne bouge pas (71,5 en
              # luminance Rec.601 contre 73,5).
-             module_base=(58, 68, 125), module_dos=(206, 206, 201),
+             #
+             # ⚠️ ET ON EST REVENU DE QUARANTE POINTS. A (58, 68, 125) la nappe
+             # sortait au montage a (69, 81, 94), soit une saturation de 0,27
+             # pour une teinte a 211 deg — plus saturee que le bois lointain
+             # (0,12) et presque autant que l'herbe (0,37). « Le bleu des
+             # panneaux tranche un peu trop », le chef de projet le 09/10/2026.
+             # ⚠️ ET LA PENTE N'EST PAS CELLE DU RENDU NU. Sur le rendu, un
+             # point de base vaut 0,19 point rendu ; AU MONTAGE, ou la nappe est
+             # a 75-300 m et passe par la brume, elle vaut 0,475. Quarante
+             # points retires ont donc fait tomber le bleu de dix-neuf et non de
+             # huit : la nappe est passee de (69, 81, 94) a (69, 81, 75), soit
+             # de 211 deg a 153 deg — du VERT, c'est-a-dire le defaut qu'on
+             # venait de corriger. On s'arrete a mi-chemin.
+             module_base=(58, 68, 102), module_dos=(206, 206, 201),
              acier_rugosite=0.58)
     r.update(reglages or {})
 

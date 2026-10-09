@@ -362,6 +362,12 @@ def materiaux(reglages=None):
     _chroma = r.get("chroma_peinture", MP.CHROMA_PEINTURE)
     _peint = lambda c: MP.peinture(c, chroma=_chroma)
 
+    #: Teinte du feuillage, RELEVEE SUR LE CLICHE et donc non compensee.
+    #: Voir le bloc « haie » plus bas pour la mesure.
+    _vert = tuple(float(v) for v in r.get("haie_rgb", (96, 85, 52)))
+    if r.get("chroma_haie"):
+        _vert = MP.saturer(_vert, float(r["chroma_haie"]))
+
     return {
         # verre de module : tres lisse, donc il reflechit le ciel pour de vrai
         "module": _module_deux_faces(tuple(r["module_base"]),
@@ -433,15 +439,32 @@ def materiaux(reglages=None):
                                r.get("usure", 1.0)),
         "coin": _mat("coin", (58, 60, 58), 0.52, 0.45, 0.0, 0.45),
         # haie : teinte prise sur la vegetation de la photo
+        #
+        # ⚠️⚠️ ON NE SURSATURE PAS UNE COULEUR MESUREE DANS LA PHOTO. `saturer`
+        # vaut `CHROMA_PEINTURE` = 1,85, et c'est une COMPENSATION : elle rend
+        # au nuancier ce que le ciel diffus retire a une peinture dont on
+        # connait la reference. Une teinte de feuillage, elle, n'est pas lue sur
+        # un nuancier — `couleur_vegetation` la releve SUR LE CLICHE, donc elle
+        # porte deja l'effet du ciel. La compenser, c'est le compter deux fois.
+        #
+        # Mesure du 09/10/2026, Boisne vue 9 : haie_rgb releve a (92, 102, 49),
+        # soit 0,52 de saturation ; sursaturee elle part a (91, 110, 12), soit
+        # 0,89, parce que le bleu tombe a douze. La haie du projet sortait au
+        # montage a 0,80 quand la haie REELLE du bord de route, dans le meme
+        # cliche, est a 0,46 et les arbres a 0,38 — presque deux fois trop, et
+        # le chef de projet l'a vu tout de suite.
+        #
+        # La teinte part donc telle quelle. `chroma_haie` reste ouvert dans la
+        # pose pour le jour ou un cliche delave demanderait le contraire.
         # coeur de la haie : il ne sert plus qu'a boucher la vue au travers
         # MEME gain que les cartes : le coeur transparait entre elles, et
         # au gain par defaut il rendait un mur ocre sous un semis vert.
-        "haie": MP.feuillage("haie", MP.saturer(r.get("haie_rgb", (96, 85, 52))),
+        "haie": MP.feuillage("haie", _vert,
                              r.get("trouee_haie", 0.30), 0.0,
                              r.get("gain_haie", MP.GAIN_FEUILLAGE)),
         # cartes de feuillage : c'est elles qui font la silhouette
         "feuillage": MP.feuillage_carte(
-            "feuillage", MP.saturer(r.get("haie_rgb", (96, 85, 52))),
+            "feuillage", _vert,
             r.get("translucide", 0.30),
             r.get("gain_haie", MP.GAIN_FEUILLAGE),
             bool(r.get("atlas_feuilles", False))),

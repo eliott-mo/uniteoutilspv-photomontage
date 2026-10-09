@@ -301,7 +301,36 @@ def materiaux(reglages=None):
              # residentielle, pas de centrale au sol. Mesure : a 146 les tables
              # de Saint-Cyr restaient a 0,167 du ciel pour une mediane de
              # reference a 0,266.
-             module_base=(84, 74, 44), module_dos=(206, 206, 201),
+             # ⚠️ ET LA FACE AVANT EST BLEUTEE, PAS KAKI. (84, 74, 44) porte
+             # quarante points de plus dans le rouge que dans le bleu : rendue
+             # sous un ciel d'octobre, la nappe sortait a (64, 66, 48) et le
+             # chef de projet l'a lue comme du kaki trois fois de suite. Un
+             # module de centrale est du verre sur cellules bleu nuit ; ce qui
+             # le rechauffe au rendu, c'est le soleil rasant, pas sa couleur
+             # propre.
+             #
+             # ⚠️ ET LA BASE DOIT ALLER PLUS LOIN QUE LA CIBLE. Premier essai a
+             # (72, 74, 78), soit un ecart rouge-bleu de -6 : la nappe rendue
+             # est ressortie a (52, 60, 42), donc ENCORE +11. L'eclairage n'est
+             # pas neutre — mesure du 09/10 sur cette vue, le rapport rendu sur
+             # base vaut (0,72 ; 0,81 ; 0,54) par canal, le bleu etant mange par
+             # un soleil bas et par le vert du pre qui rebondit. Il faut donc
+             # viser la couleur RENDUE et non une couleur de nuancier.
+             #
+             # ⚠️ ET LA PENTE EST FAIBLE : LA COULEUR PROPRE PESE PEU. Deux
+             # mesures sur cette vue — base (72, 74, 78) rend (52, 60, 42),
+             # base (66, 70, 95) rend (51, 59, 45) — donnent 0,17 a 0,25 de
+             # variation rendue par point de base, le reste etant un terme
+             # ADDITIF : le ciel reflechi et la lumiere d'air. Dix-sept points
+             # de bleu en plus n'en ont rendu que trois. Pour ramener l'ecart
+             # rouge-bleu rendu de +16 a zero il faut donc environ 35 points
+             # d'ecart en plus dans la base, d'ou (58, 68, 125).
+             #
+             # C'est la meme logique que `CHROMA_PEINTURE` : une base
+             # sursaturee n'est pas une couleur, c'est la COMPENSATION de ce
+             # que l'eclairage retire. La clarte, elle, ne bouge pas (71,5 en
+             # luminance Rec.601 contre 73,5).
+             module_base=(58, 68, 125), module_dos=(206, 206, 201),
              acier_rugosite=0.58)
     r.update(reglages or {})
 
@@ -497,7 +526,16 @@ def monter(scene, data, mats):
         scene.collection.objects.link(ob)
         if bloc["materiau"] == "sol_ombre":
             ob.is_shadow_catcher = True          # invisible, mais recoit les ombres
-        elif bloc["materiau"] == "herbe":
+        elif bloc["materiau"] in ("herbe", "grave"):
+            # ⚠️ ET LA GRAVE EST DANS LE MEME CAS QUE L'HERBE. Une piste est
+            # POSEE SUR LE TERRAIN : elle ne peut pas porter d'ombre dessus.
+            # Depuis que le capteur est enfonce de `JEU_CAPTEUR`, elle le
+            # surplombe de 24 cm, et sous un soleil a 21,7 deg cela projette un
+            # LISERE SOMBRE de 0,6 m le long de tout son bord — une quinzaine
+            # de pixels a huit metres, que le chef de projet a vus comme un
+            # trait noir entre la piste et l'herbe. C'est un artefact du jeu,
+            # pas une ombre : on le retire a la source.
+            #
             # ⚠️ LE SOL DU SITE NE DOIT PAS SE FAIRE DE L'OMBRE A LUI-MEME.
             # `herbe` est une nappe posee juste au-dessus du capteur d'ombre,
             # pour remplacer la couverture du sol a l'interieur de l'enceinte.

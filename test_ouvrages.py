@@ -273,3 +273,38 @@ def test_deux_ouvrages_voisins_mais_disjoints_restent_deux_ouvrages():
     scn = _Scene({"pdl": [{"pts": a, "couche": "UNI_PDL"},
                           {"pts": b, "couche": "UNI_PDL"}]})
     assert OT.englobants(scn) == []
+
+
+# ------------------------------------------- reprendre un portail existant
+def _scene_a_portail():
+    """Une clôture droite de 30 m, avec un portail de 7 m en son milieu."""
+    a, b = (E0 + 11.5, N0), (E0 + 18.5, N0)
+    return _Scene({
+        "cloture": [{"pts": [(E0, N0), a, b, (E0 + 30.0, N0)], "fermee": False}],
+        "portail": [{"pts": _vantail(a, b)}, {"pts": _vantail(b, a)}],
+    })
+
+
+def test_portail_non_monte_laisse_quand_meme_l_ouverture():
+    """Le projet qui REPREND un portail existant ne doit pas en dessiner un.
+
+    A Lihons, la notice declare l'acces « par l'entree existante » et la photo
+    montre ce portail, ouvert : monter le notre par-dessus donnait deux
+    portails cote a cote. Mais l'OUVERTURE, elle, reste indispensable — sans
+    elle le grillage barre l'entree.
+    """
+    scn = _scene_a_portail()
+    avec, ouv_avec, _ = OT.ouvrages(scn, lambda x, y: 100.0, E0, N0, verbose=False)
+    sans, ouv_sans, _ = OT.ouvrages(scn, lambda x, y: 100.0, E0, N0, verbose=False,
+                                    portails_montes=False)
+    assert ouv_avec == ouv_sans, "l'ouverture ne depend pas du vantail"
+    assert len(ouv_sans) == 1
+    assert avec["menuiserie"]["f"], "le cas temoin doit bien monter un vantail"
+    assert "menuiserie" not in sans, "aucun vantail ne doit etre monte"
+
+
+def test_le_defaut_est_de_monter_le_portail():
+    """Les montages anterieurs ne portent pas le drapeau : ils gardent leur vantail."""
+    scn = _scene_a_portail()
+    blocs, _ouv, _reg = OT.ouvrages(scn, lambda x, y: 100.0, E0, N0, verbose=False)
+    assert blocs["menuiserie"]["f"]

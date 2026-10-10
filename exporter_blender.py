@@ -1280,7 +1280,9 @@ def exporter(num, sortie, pose=None, scn=None, dossier=None):
     portee = pose.get("portee_m") or portee_scene(scn, E0, N0)
     tech, ouvertures, registre = OT.ouvrages(scn, sol_abs, E0, N0,
                                              parametres=pose.get("parametres"),
-                                             dmax=portee, f_px=pose.get("f_px"))
+                                             dmax=portee, f_px=pose.get("f_px"),
+                                             portails_montes=pose.get(
+                                                 "portails_montes", True))
     bois, grillage = geometrie_cloture(scn, sol_abs, E0, N0, dmax=portee,
                                        ouvertures=ouvertures)
     # ⚠️ LE CAPTEUR D'OMBRE DOIT COUVRIR TOUT CE QUI EST RENDU. Voir RAYON_SOL.

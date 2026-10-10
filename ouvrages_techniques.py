@@ -1082,13 +1082,20 @@ def surfaces(scn, sol_abs, E0, N0, dmax=400.0, verbose=True, f_px=None):
 
 
 def ouvrages(scn, sol_abs, E0, N0, parametres=None, dmax=400.0, verbose=True,
-             f_px=None):
+             f_px=None, portails_montes=True):
     """Monte les ouvrages techniques du plan.
 
     Rend `(blocs, ouvertures, registre)` : les blocs par materiau, la liste
     des (est, nord, rayon) ou la clôture doit s'ouvrir pour laisser place aux
     portails, et le registre de ce qui a ete monte — trace du plan et emprise
     posee — que `conformite` confronte.
+
+    `portails_montes=False` CREUSE L'OUVERTURE SANS POSER LE VANTAIL. Le cas
+    se presente des que le projet REPREND un portail existant : a Lihons, la
+    notice DPC11 dit que l'acces se fera « par l'entree existante de l'ancienne
+    installation de stockage », et la photo montre ce portail, ouvert. Dessiner
+    le notre par-dessus donnait deux portails cote a cote. L'ouverture, elle,
+    reste indispensable : sans elle le grillage barre l'entree.
     """
     import exporter_equipements as EE
 
@@ -1126,10 +1133,11 @@ def ouvrages(scn, sol_abs, E0, N0, parametres=None, dmax=400.0, verbose=True,
     for (E, N), ang, L in portails(scn):
         if math.hypot(E - E0, N - N0) > dmax:
             continue
-        cadre, barreaux = EE.geometrie_portail((E, N), ang, sol_abs(E, N), L=L,
-                                               h=GABARITS["portail"]["h"])
-        fusion("menuiserie", cadre)
-        fusion("menuiserie", barreaux)
+        if portails_montes:
+            cadre, barreaux = EE.geometrie_portail((E, N), ang, sol_abs(E, N), L=L,
+                                                   h=GABARITS["portail"]["h"])
+            fusion("menuiserie", cadre)
+            fusion("menuiserie", barreaux)
         # ⚠️ ON DONNE AUSSI LE CAP : l'ouverture suit le SEGMENT du portail et
         # non un disque, qui mordrait le brin de cloture voisin a l'angle de
         # l'enceinte. Voir `geometrie_cloture`.
@@ -1145,7 +1153,9 @@ def ouvrages(scn, sol_abs, E0, N0, parametres=None, dmax=400.0, verbose=True,
         # cachait, a gauche il etait a nu. A 0,20 m le jeu tombe a 13 px et se
         # lit comme le jeu de pose qu'il est.
         ouvertures.append((E, N, L / 2 + 0.20, ang))
-        compte["portail"] = compte.get("portail", 0) + 1
+        compte["portail" if portails_montes else "ouverture sans vantail"] = (
+            compte.get("portail" if portails_montes else
+                       "ouverture sans vantail", 0) + 1)
 
     # --- poste, conteneur, citerne, aire d'aspiration -----------------------
     sauter = {id(o) for o in englobants(scn) + aires_de_citerne(scn)}

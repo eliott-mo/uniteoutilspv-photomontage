@@ -160,3 +160,15 @@ def test_le_capteur_dombre_passe_sous_les_surfaces_dures():
     assert EB.JEU_CAPTEUR > OT.EPAISSEUR_SURFACE, (
         f"le jeu du capteur ({EB.JEU_CAPTEUR} m) ne couvre pas l'epaisseur des "
         f"surfaces dures ({OT.EPAISSEUR_SURFACE} m) : la piste repassera dessous")
+
+
+def test_le_ral_de_la_bache_se_declare_dans_la_pose():
+    """La notice de Lihons impose RAL 6003 aux citernes, pas le 6011 du depot.
+
+    `materiaux_scene` est le seul endroit ou la pose prime : si elle n'y passe
+    pas, le rendu garde son vert reseda et la bache sort deux tons trop claire.
+    """
+    m = EB.materiaux_scene({"materiaux": {"ral_bache": "6003"}},
+                           herbe=[9, 9, 9], haie=[8, 8, 8])
+    assert m["ral_bache"] == "6003"
+    assert "ral_bache" not in EB.materiaux_scene({}, herbe=[9, 9, 9], haie=[8, 8, 8])

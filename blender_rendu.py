@@ -421,8 +421,15 @@ def materiaux(reglages=None):
         "grave": MP.grave("grave", r.get("grave_taille", 0.032)),
         # bache souple : soudures de les, fronçage de pied, satine du PVC,
         # releves sur des photos de citernes en service (cf. materiaux_proc).
-        "pvc": MP.bache_pvc("pvc", _peint(MP.RAL["6011"]), r.get("laize", 1.50),
-                            r.get("usure", 1.0)),
+        #
+        # ⚠️ LE RAL DE LA BACHE SE DECLARE. Il valait 6011 en dur — le vert
+        # reseda du commerce — et c'est le bon defaut. Mais une notice peut en
+        # imposer un autre : celle de Lihons ecrit « les postes, les conteneurs,
+        # LES CITERNES, la clôture et les portails seront tous de teinte RAL
+        # 6003 ». Entre 6011 (104, 130, 91) et 6003 (61, 69, 46) il y a deux
+        # tons, et sur une bache de 11 m vue a 28 m cela ne passe pas inapercu.
+        "pvc": MP.bache_pvc("pvc", _peint(MP.RAL[r.get("ral_bache", "6011")]),
+                            r.get("laize", 1.50), r.get("usure", 1.0)),
         # raccord pompier : RAL 3000 rouge feu, laque. Seul element
         # franchement colore de l'ouvrage, et le plus reconnaissable.
         "pompier": _mat("pompier", (168, 38, 30), 0.38, 0.0, 0.0, 0.55),

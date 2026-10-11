@@ -297,8 +297,8 @@ def test_portail_non_monte_laisse_quand_meme_l_ouverture():
     avec, ouv_avec, _ = OT.ouvrages(scn, lambda x, y: 100.0, E0, N0, verbose=False)
     sans, ouv_sans, _ = OT.ouvrages(scn, lambda x, y: 100.0, E0, N0, verbose=False,
                                     portails_montes=False)
-    assert ouv_avec == ouv_sans, "l'ouverture ne depend pas du vantail"
-    assert len(ouv_sans) == 1
+    assert len(ouv_avec) == len(ouv_sans) == 1, "l'ouverture existe dans les deux cas"
+    assert ouv_sans[0][:2] == ouv_avec[0][:2], "et elle est au meme endroit"
     assert avec["menuiserie"]["f"], "le cas temoin doit bien monter un vantail"
     assert "menuiserie" not in sans, "aucun vantail ne doit etre monte"
 
@@ -342,3 +342,19 @@ def test_le_raccord_pompier_regarde_l_observateur():
     blocs, _o, _r = OT.ouvrages(scn, lambda x, y: 100.0, E0, N0, verbose=False)
     v = np.array(blocs["pompier"]["v"], float)
     assert v[:, 1].mean() < N0 + 40, "le raccord doit etre du cote de l'oeil"
+
+
+def test_l_ouverture_degage_les_vantaux_rabattus():
+    """Un portail non monte est un portail OUVERT : ses vantaux longent la clôture.
+
+    Le defaut releve a Lihons : le premier poteau au-dela d'une ouverture de
+    L/2 tombait derriere le vantail que montre la photo, et s'y lisait comme
+    une bande beige entre le montant et les barreaux.
+    """
+    scn = _scene_a_portail()
+    _b, ouv_avec, _r = OT.ouvrages(scn, lambda x, y: 100.0, E0, N0, verbose=False)
+    _b, ouv_sans, _r = OT.ouvrages(scn, lambda x, y: 100.0, E0, N0, verbose=False,
+                                   portails_montes=False)
+    assert len(ouv_avec) == len(ouv_sans) == 1
+    assert ouv_sans[0][2] == pytest.approx(ouv_avec[0][2] * 2 - 0.20, abs=0.01)
+    assert ouv_sans[0][:2] == ouv_avec[0][:2], "le centre ne bouge pas"

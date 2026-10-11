@@ -1152,7 +1152,15 @@ def ouvrages(scn, sol_abs, E0, N0, parametres=None, dmax=400.0, verbose=True,
         # (« il n'y a pas de cloture a cet endroit »). A droite le montant le
         # cachait, a gauche il etait a nu. A 0,20 m le jeu tombe a 13 px et se
         # lit comme le jeu de pose qu'il est.
-        ouvertures.append((E, N, L / 2 + 0.20, ang))
+        # ⚠️ UN PORTAIL QU'ON NE MONTE PAS EST UN PORTAIL OUVERT, et ses deux
+        # vantaux sont alors RABATTUS LE LONG DE LA CLOTURE. Aucun poteau ne
+        # peut se dresser la ou le vantail repose : a Lihons, le premier poteau
+        # au-dela de l'ouverture tombait derriere le vantail de la photo et se
+        # lisait comme une bande beige entre le montant et les barreaux. On
+        # degage donc une longueur de vantail de chaque cote — soit L au lieu
+        # de L/2 — quand le vantail n'est pas monte.
+        demi = (L + 0.20) if not portails_montes else (L / 2 + 0.20)
+        ouvertures.append((E, N, demi, ang))
         compte["portail" if portails_montes else "ouverture sans vantail"] = (
             compte.get("portail" if portails_montes else
                        "ouverture sans vantail", 0) + 1)

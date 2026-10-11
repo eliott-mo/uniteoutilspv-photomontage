@@ -63,10 +63,26 @@ LARGEUR_SUPPOSEE, HAUTEUR_SUPPOSEE, EQ35_SUPPOSEE = 4032, 3024, 26.0
 #: reconstitue le georeferencement par la resolution de l'entite IMAGE.
 COUCHES_HELIOSCOPE = {"Modules", "Field_Segments"}
 
-#: Commentaire du rapport photo qui designe une vue de PHOTOMONTAGE. Les
-#: autres servent aux pieces DP 7 et DP 8, ou une vue rapprochee est normale :
-#: les recaler serait un faux signal.
-USAGE_PHOTOMONTAGE = "photomontage"
+#: Ce qui, dans le COMMENTAIRE ou dans le NOM d'un point de vue, designe une
+#: vue de PHOTOMONTAGE. Les autres servent aux pieces DP 7 et DP 8, ou une vue
+#: rapprochee est normale : les recaler serait un faux signal.
+#:
+#: DEUX MOTIFS, PARCE QUE « phom » N'EST PAS UN PREFIXE DE « photomontage » :
+#: le quatrieme caractere differe (pho-m contre pho-t). Releve du 11/10/2026
+#: sur les dix rapports du dossier : cinq ecritures en circulation —
+#: « Photomontage », « Photomontages », « PHOM », « Phom intermediaire »,
+#: « phom lointain » —, et le seul motif « photomontage » n'en reconnaissait
+#: que les deux premieres. Joux sortait donc sans aucune vue de photomontage
+#: alors que ses trois premieres le sont, et Auzainvilliers en annoncait une
+#: sur deux. Les deux motifs sont sans risque : sur 78 points de vue, ils ne
+#: sortent nulle part ailleurs. « pho » seul, lui, releverait un fichier
+#: nomme « photo 3.jpg ».
+#:
+#: ⚠️ ET DANS LE NOM, PAS SEULEMENT DANS LE COMMENTAIRE. Bray ne commente aucun
+#: de ses trente-deux points : son operateur a mis l'usage dans le nom du
+#: fichier (« DP 6 (PHOM) + DP 7 »). L'audit cherche la vue de photomontage, il
+#: n'a pas a exiger ou l'usage est ecrit.
+USAGES_PHOTOMONTAGE = ("phom", "photomontage")
 
 #: Bornes du Lambert 93 metropolitain, pour reconnaitre un plan deja
 #: georeference d'un export HelioScope en repere local.
@@ -234,7 +250,8 @@ def auditer(dossier, verbose=True):
             com = (v.get("commentaire") or "").strip()
             c["vues"].append({
                 "n": i, "nom": v["nom"], "commentaire": com,
-                "phom": USAGE_PHOTOMONTAGE in com.lower(),
+                "phom": any(u in f"{v['nom']} {com}".lower()
+                            for u in USAGES_PHOTOMONTAGE),
                 "cap": cap, "cap_connu": r.cap_connu, "ok": r.exploitable,
                 "d": m.get("distance_premier_ouvrage_visible_m"),
                 "cloture_pct": m.get("part_ouvrage_proche_pct"),

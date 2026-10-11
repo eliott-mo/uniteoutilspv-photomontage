@@ -87,12 +87,12 @@ def _contrat(dossier, est, nord, couches=()):
 TABLES = 45
 
 
-def _rapport(dossier, commentaire="Photomontage", cap=0.0):
+def _rapport(dossier, commentaire="Photomontage", cap=0.0, nom="IMG_0001.jpeg"):
     """La carte photos-geoloc, reduite a ce que l'audit y lit."""
     (dossier / "Photos geolocalisees.html").write_text(
         '<html><body><script id="donnees-carte" type="application/json">'
         + json.dumps({"version": 6, "points": [
-            {"nom": "IMG_0001.jpeg", "lon": LON, "lat": LAT, "cap": cap,
+            {"nom": nom, "lon": LON, "lat": LAT, "cap": cap,
              "commentaire": commentaire, "ordre": 1, "masque": False}]})
         + "</script></body></html>", encoding="utf-8")
 
@@ -185,6 +185,65 @@ def test_une_vue_qui_tourne_le_dos_au_site_s_imprime_quand_meme(projet, capsys):
              if "IMG_0001.jpeg" in l][0]
     assert "A REPRENDRE" in ligne
     assert "180" in ligne, "le cap, lui, est connu"
+
+
+# --------------------------------- reconnaitre la vue de PHOTOMONTAGE
+#: Les ecritures RELEVEES le 11/10/2026 sur les dix rapports du dossier
+#: `projets/`, et ce qu'elles doivent valoir. Le motif « photomontage » n'en
+#: reconnaissait que les deux premieres, et laissait donc quatre projets sur
+#: dix sans la ligne qui conclut l'audit.
+ECRITURES = [
+    ("Photomontage", "IMG_0001.jpeg", True),            # Bedarieux, Saint-Aubin
+    ("Photomontages", "IMG_0001.jpeg", True),           # Gannay
+    ("PHOM", "IMG_0001.jpeg", True),                    # Auzainvilliers n6
+    ("Phom intermediaire", "IMG_0001.jpeg", True),      # Joux
+    ("phom lointain", "IMG_0001.jpeg", True),           # Joux
+    ("", "DP 6 (PHOM) + DP 7", True),                   # Bray : l'usage est au NOM
+    ("DP7", "IMG_0001.jpeg", False),                    # piece DP 7
+    ("DP8", "IMG_0001.jpeg", False),                    # piece DP 8
+    ("", "IMG_0001.jpeg", False),                       # rien de dit
+]
+
+
+@pytest.mark.parametrize("commentaire,nom,attendu", ECRITURES)
+def test_les_ecritures_relevees_de_phom_designent_la_vue(projet, commentaire,
+                                                         nom, attendu):
+    """⚠️ L'USAGE N'EST PAS TOUJOURS DANS LE COMMENTAIRE.
+
+    Bray ne commente aucun de ses trente-deux points : son operateur a mis
+    l'usage dans le NOM du fichier. L'audit cherche la vue de photomontage, il
+    n'a pas a exiger ou l'usage est ecrit.
+
+    Les pieces DP 7 et DP 8, elles, ne doivent PAS etre relevees : une vue
+    rapprochee y est normale, et la recaler serait un faux signal.
+    """
+    _rapport(projet, commentaire=commentaire, nom=nom)
+    assert A.auditer(projet)["vues"][0]["phom"] is attendu
+
+
+def test_la_vue_relevee_conclut_l_audit_du_projet(projet, capsys):
+    """La ligne de conclusion est ce qu'on lit en dernier, et elle manquait."""
+    _rapport(projet, commentaire="PHOM proche")
+    A.imprimer(A.auditer(projet))
+    assert "-> 1 vue(s) de photomontage, 1 exploitable(s)" in capsys.readouterr().out
+
+
+# ------------------------------------- une surface qui existe deja au sol
+def test_le_chemin_existant_est_une_categorie_connue(tmp_path):
+    """⚠️ EXISTANT VEUT DIRE QUE LA PHOTO LE PORTE DEJA.
+
+    `chemin_existant` est, chez `generateur-dp`, la surface deja en place que
+    le tableau bilan ne compte pas. L'audit la signalait comme inconnue —
+    c'etait juste, rien ici ne la connaissait — et la reprendre en piste
+    peindrait de la grave neuve sur un sol que le cliche montre tel qu'il est.
+    Elle est donc ECARTEE avec sa raison, et ne se dessine pas.
+    """
+    base = tmp_path / "71. Saint-Aubin-sur-Loire"
+    est, nord = (float(v) for v in terrain.l93(LON, LAT))
+    _contrat(base / "contrat", est, nord, couches=("chemin_existant",))
+    c = A.auditer(base)
+    assert c["non_mappees"] == []
+    assert "piste" not in c["lignes"], "ecartee, donc pas dessinee"
 
 
 def test_une_couche_du_contrat_que_rien_ne_prend_est_signalee(tmp_path):

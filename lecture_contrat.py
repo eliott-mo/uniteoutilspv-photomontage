@@ -116,6 +116,23 @@ ECARTEES = {
     # faute de geometrie : ni conteneur bardé ni bache souple ne lui vont.
     "bac_retention": "volume de 17,5 x 3 x 2,3 m, sans geometrie a ce jour",
     "zone_contention": "sans volume modelise a ce jour",
+    # ⚠️ EXISTANT VEUT DIRE QUE LA PHOTO LE PORTE DEJA. `chemin_existant` est,
+    # chez `generateur-dp`, la surface deja en place que le tableau bilan ne
+    # compte pas — « du beton deja en place », dit son import, qui y verse
+    # aussi les 7 930 m² de « ENV_Surface betonnee » de Saint-Cyr. Y peindre de
+    # la grave neuve inventerait un sol la ou le cliche montre le vrai.
+    #
+    # Mesure du 11/10/2026 : l'unique occurrence des sept contrats charges, a
+    # Saint-Aubin, est une bande de 117 x 8,2 m — 584 m² — ENTIEREMENT HORS
+    # ENCEINTE, zero sommet sur cinq dedans. Rien ne la repeint, il n'y a donc
+    # rien a y remettre.
+    #
+    # ⚠️ DEDANS, CE SERAIT L'INVERSE. L'herbe rase de `montage.peindre_sol`
+    # couvre toute l'emprise cloturee : un chemin existant INTERIEUR
+    # disparaitrait sous elle, et il faudrait le redessiner pour le retrouver.
+    # Le jour ou un contrat en porte un, cette ligne repasse par
+    # `CORRESPONDANCE` — c'est `auditer_projets` qui le fera remonter.
+    "chemin_existant": "surface deja en place et hors enceinte : la photo la porte",
     # INSTALLATIONS DE CHANTIER : portees au dossier DP, qui doit les declarer,
     # mais absentes d'un montage d'insertion paysagere, lequel montre l'etat
     # ACHEVE. Sur Sarnois elles pesaient 46 objets.

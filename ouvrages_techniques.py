@@ -1341,6 +1341,19 @@ def ouvrages(scn, sol_abs, E0, N0, parametres=None, dmax=400.0, verbose=True,
                 pvc, _plat = EE.geometrie_citerne(geo, z, cote=(g["L"], g["l"]),
                                                   haut=g["h"], cle="c")
                 fusion("pvc", pvc)
+                # ⚠️ ET SES ACCESSOIRES. `accessoires_citerne` existait depuis
+                # la planche PC5 — col de cygne du trop-plein, trappe de visite
+                # boulonnee, raccord pompier rouge et ses deux plaques — mais
+                # n'etait appele que par la scene de catalogue. Monte par cette
+                # voie-ci, la bache sortait NUE : un pain vert lisse, que le
+                # chef de projet a releve sur Lihons. L'oeil sert a choisir le
+                # flanc ou poser le raccord, pour qu'il regarde l'observateur.
+                acc_a, acc_p, acc_q = EE.accessoires_citerne(
+                    geo, z, cote=(g["L"], g["l"]), haut=g["h"], cle="c",
+                    oeil=(E0, N0))
+                fusion("acier", acc_a)
+                fusion("pompier", acc_p)
+                fusion("plaque", acc_q)
                 quelle = ("bache de refroidissement"
                           if cat == "refroidissement" else "sdis/bache")
                 compte[quelle] = compte.get(quelle, 0) + 1

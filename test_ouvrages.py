@@ -308,3 +308,37 @@ def test_le_defaut_est_de_monter_le_portail():
     scn = _scene_a_portail()
     blocs, _ouv, _reg = OT.ouvrages(scn, lambda x, y: 100.0, E0, N0, verbose=False)
     assert blocs["menuiserie"]["f"]
+
+
+# --------------------------------------------- les accessoires de la citerne
+def test_une_citerne_montee_par_ouvrages_porte_ses_accessoires():
+    """La bache ne doit pas sortir nue de ce chemin-la.
+
+    `accessoires_citerne` — col de cygne, trappe de visite, raccord pompier et
+    ses plaques — existait depuis la planche PC5, mais n'etait appele que par
+    la scene de catalogue. Monte par `ouvrages`, le volume sortait lisse.
+    """
+    scn = _Scene({"sdis": [{"pts": _rect((E0, N0 + 40), 12.0, 11.7, 8.9,
+                                         fermer=True),
+                            "couche": "UNI_SDIS_citerne"}]})
+    blocs, _ouv, _reg = OT.ouvrages(scn, lambda x, y: 100.0, E0, N0, verbose=False)
+    assert blocs["pvc"]["f"], "la membrane doit etre montee"
+    for m in ("acier", "pompier", "plaque"):
+        assert m in blocs and blocs[m]["f"], f"accessoire manquant : {m}"
+
+
+def test_le_raccord_pompier_regarde_l_observateur():
+    """Le raccord se pose sur le LONG PAN tourne vers l'oeil, pas au hasard.
+
+    ⚠️ Le cap compte dans la formulation du test : a cap 0 les longs pans
+    regardent l'est et l'ouest, et un oeil pose plein sud tombe dans le plan
+    median — le choix du cote y est degenere, pas faux. On interroge donc une
+    citerne en travers, cap 90, dont les longs pans regardent le nord et le sud.
+    """
+    import numpy as np
+    scn = _Scene({"sdis": [{"pts": _rect((E0, N0 + 40), 90.0, 11.7, 8.9,
+                                         fermer=True),
+                            "couche": "UNI_SDIS_citerne"}]})
+    blocs, _o, _r = OT.ouvrages(scn, lambda x, y: 100.0, E0, N0, verbose=False)
+    v = np.array(blocs["pompier"]["v"], float)
+    assert v[:, 1].mean() < N0 + 40, "le raccord doit etre du cote de l'oeil"

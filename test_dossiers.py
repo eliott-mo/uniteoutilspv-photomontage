@@ -87,6 +87,17 @@ def test_sans_contrat_le_message_dit_quoi_faire(projets):
         D.contrat("Auzainvilliers")
 
 
+def test_les_contrats_se_listent_pour_qui_a_deja_le_dossier(projets):
+    """L'audit, lui, ne leve pas : il passe en revue tous les projets d'un
+    coup, et doit continuer sur celui qui n'a pas de contrat."""
+    base = projets / "03. Gannay-sur-Loire"
+    assert D.contrats_dans(base) == []
+    c = base / "contrat" / "PV-gan"
+    c.mkdir(parents=True)
+    (c / "geometries.gpkg").write_bytes(b"")
+    assert D.contrats_dans(base) == [c]
+
+
 def test_deux_contrats_sont_une_erreur(projets):
     """Deux versions decompressees cote a cote : il faut trancher a la main."""
     for n in ("PV-gan", "PV-gan-v2"):

@@ -21,6 +21,13 @@ CE QU'IL REGARDE
   - les POINTS DE VUE du rapport photo, passés au garde-fou de prise de vue ;
   - ce qui MANQUE : plan, rapport, tableau bilan.
 
+⚠️ LE CONTRAT PASSE AVANT LE PLAN, et c'est le même audit. Un projet dont
+l'entrée est le contrat de `generateur-dp` se lit par `lecture_contrat.lire`,
+qui rend la même `Scene` qu'un DXF ; tout ce qui suit est commun. Tant que
+l'audit ne savait lire qu'un DXF, deux projets sur contrat sortaient MUETS —
+ni tables, ni catégories, ni tableau de verdicts — et l'export HelioScope resté
+au dossier se faisait réclamer pour un lot 2 qui avait déjà tourné.
+
 ⚠️ LA FOCALE EST SUPPOSEE quand les photos elles-mêmes ne sont pas au dossier.
 Le rapport ne porte que des vignettes. Un 26 mm équivalent sur un capteur 4:3
 est le cas courant, et le critère décisif — la distance au premier ouvrage
@@ -42,7 +49,9 @@ from pathlib import Path
 import numpy as np
 
 import camera
+import dossiers
 import garde_prise_de_vue as G
+import lecture_contrat
 import lecture_dxf
 import terrain
 
@@ -83,6 +92,40 @@ def _plans(dossier):
     return out
 
 
+def _contrat(dossier, c):
+    """Le contrat du projet s'il y en a un seul, sinon None.
+
+    `dossiers.contrat` leve dans les deux autres cas, parce que la chaine de
+    montage doit s'arreter. L'audit, lui, continue : un projet sans contrat est
+    le cas normal de ceux qui sont arrives par un DXF, et deux contrats
+    cote a cote sont un constat a dire, pas une exception a lever.
+    """
+    trouves = dossiers.contrats_dans(dossier)
+    if len(trouves) == 1:
+        return trouves[0]
+    if trouves:
+        c["anomalies"].append(
+            f"{len(trouves)} contrats sous le projet ("
+            + ", ".join(d.relative_to(dossier).as_posix() for d in trouves)
+            + ") : il faut trancher a la main lequel est le bon indice")
+    return None
+
+
+def _couches_hors_contrat(ctr):
+    """Couches du contrat qu'aucune categorie ne prend, et que rien n'ecarte.
+
+    Pendant exact des couches non mappees d'un DXF. Les `ECARTEES` de
+    `lecture_contrat` sont, elles, un choix documente — les signaler ici serait
+    le faux signal que cet audit sert justement a eviter.
+    """
+    return sorted(
+        couche
+        for couche in lecture_contrat.fiona.listlayers(ctr / "geometries.gpkg")
+        if couche != "tables_pv"
+        and couche not in lecture_contrat.CORRESPONDANCE
+        and couche not in lecture_contrat.ECARTEES)
+
+
 def _vues(dossier):
     """Points de vue VISIBLES du rapport photo, dans l'ordre de la carte."""
     for h in list(dossier.glob("*.html")) + list(dossier.glob("*.HTML")):
@@ -109,8 +152,22 @@ def auditer(dossier, verbose=True):
     dossier = Path(dossier)
     c = {"projet": dossier.name, "anomalies": []}
 
-    plans = _plans(dossier)
-    scn = None
+    # LE CONTRAT D'ABORD : c'est l'entree normale depuis que `generateur-dp`
+    # l'ecrit, et le DXF qui traine a cote est souvent l'export brut dont il
+    # est issu. Pas de verbose : l'audit imprime son propre resume, et le bloc
+    # de `lecture_contrat` tomberait AVANT l'en-tete du projet.
+    ctr = _contrat(dossier, c)
+    scn, plans = None, []
+    if ctr is not None:
+        try:
+            scn = lecture_contrat.lire(ctr, verbose=False)
+            c["plan"] = ctr.relative_to(dossier).as_posix()
+            c["non_mappees"] = _couches_hors_contrat(ctr)
+        except Exception as e:                                # noqa: BLE001
+            c["anomalies"].append(
+                f"{ctr.name} : {type(e).__name__} {str(e)[:70]}")
+    if scn is None:
+        plans = _plans(dossier)
     for p in plans:
         try:
             scn = lecture_dxf.lire(p)
@@ -120,12 +177,17 @@ def auditer(dossier, verbose=True):
             couches = {x.dxf.layer for x in lecture_dxf.ezdxf.readfile(p).modelspace()}
             if COUCHES_HELIOSCOPE <= couches:
                 c["helioscope"] = p.name
-                c["anomalies"].append(
-                    f"{p.name} : export HelioScope brut (couches "
-                    f"{', '.join(sorted(COUCHES_HELIOSCOPE))}). Il n'est pas "
-                    f"georeference : il doit passer par le lot 2 de "
-                    f"generateur-dp, qui ecrit le contrat, puis par "
-                    f"lecture_contrat.")
+                # ⚠️ PAS D'AVERTISSEMENT SI LE CONTRAT EST LA. Reclamer le lot 2
+                # quand il a deja tourne est un aller-retour pour rien : c'est
+                # le cas de Gannay et de Saint-Aubin, qui gardent leur export
+                # d'origine a cote du contrat qui en est sorti.
+                if ctr is None:
+                    c["anomalies"].append(
+                        f"{p.name} : export HelioScope brut (couches "
+                        f"{', '.join(sorted(COUCHES_HELIOSCOPE))}). Il n'est pas "
+                        f"georeference : il doit passer par le lot 2 de "
+                        f"generateur-dp, qui ecrit le contrat, puis par "
+                        f"lecture_contrat.")
             else:
                 c["anomalies"].append(
                     f"{p.name} : {type(e).__name__} {str(e)[:70]}")
@@ -182,6 +244,20 @@ def auditer(dossier, verbose=True):
     return c
 
 
+def _col(x, gabarit, unite=""):
+    """Une colonne du tableau, ou un tiret quand la mesure n'existe pas.
+
+    ⚠️ UNE VUE QUI TOURNE LE DOS AU SITE N'A AUCUNE MESURE, et le tableau
+    levait sur elle : pas de premier ouvrage, pas de part de cadre, le
+    garde-fou rend son verdict seul. Ce n'est pas un defaut de la vue — un
+    rapport photo en porte pour les autres pieces du dossier —, et le cap, lui,
+    reste connu. Bray en compte plusieurs sur trente-deux : l'audit s'arretait
+    a la deuxieme ligne du premier projet sur contrat.
+    """
+    return (f"{x:{gabarit}}{unite}" if x is not None
+            else "-".rjust(len(f"{0.0:{gabarit}}") + len(unite)))
+
+
 def imprimer(c):
     print(f"\n=== {c['projet']}")
     if "plan" in c:
@@ -201,10 +277,11 @@ def imprimer(c):
         if "erreur" in v:
             print(f"    {v['n']:2d} {v['nom'][:26]:26s} {v['erreur']}")
             continue
-        cap = f"{v['cap']:5.0f}" if v["cap"] is not None else "    -"
         marque = ">>" if v["phom"] else "  "
         print(f" {marque} {v['n']:2d} {v['nom'][:26]:26s} {v['commentaire'][:13]:13s} "
-              f"{cap} {v['d']:7.1f} {v['cloture_pct']:5.1f}% {v['cadre_pct']:5.0f}%  "
+              f"{_col(v['cap'], '5.0f')} {_col(v['d'], '7.1f')} "
+              f"{_col(v['cloture_pct'], '5.1f', '%')} "
+              f"{_col(v['cadre_pct'], '5.0f', '%')}  "
               f"{'OK' if v['ok'] else 'A REPRENDRE'}")
     phom = [v for v in c.get("vues", []) if v.get("phom")]
     if phom:

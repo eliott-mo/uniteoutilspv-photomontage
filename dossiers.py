@@ -87,12 +87,12 @@ def montages(nom, creer=True):
 def contrat(nom):
     """Le contrat d'un projet : le dossier qui porte `geometries.gpkg`.
 
-    On le cherche au lieu de l'exiger a un chemin fixe, parce qu'un zip du
-    generateur se decompresse en `contrat/PV-xxx/` ou en `PV-xxx/` selon la
-    facon dont on l'a ouvert, et que les deux sont raisonnables.
+    Il en faut UN, et la chaine de montage s'arrete sinon : monter sans contrat
+    est impossible, et choisir entre deux a sa place serait choisir l'indice
+    d'implantation au hasard.
     """
     base = projet(nom)
-    trouves = sorted(g.parent for g in base.rglob("geometries.gpkg"))
+    trouves = contrats_dans(base)
     if len(trouves) == 1:
         return trouves[0]
     if not trouves:
@@ -102,6 +102,20 @@ def contrat(nom):
     raise ProjetIntrouvable(
         f"{len(trouves)} contrats sous {base.name} : "
         + ", ".join(str(d.relative_to(base)) for d in trouves))
+
+
+def contrats_dans(base):
+    """Les dossiers de contrat sous un dossier de projet DEJA en main.
+
+    On les CHERCHE au lieu de les exiger a un chemin fixe, parce qu'un zip du
+    generateur se decompresse en `contrat/PV-xxx/` ou en `PV-xxx/` selon la
+    facon dont on l'a ouvert, et que les deux sont raisonnables. Saint-Cyr
+    porte le sien a la racine du projet, Bray sous `contrat/`.
+
+    Rendre la LISTE, et non le contrat, laisse chaque appelant decider de ce
+    qu'il fait de zero ou de deux : `contrat` leve, l'audit continue et le dit.
+    """
+    return sorted(g.parent for g in Path(base).rglob("geometries.gpkg"))
 
 
 if __name__ == "__main__":

@@ -133,6 +133,45 @@ LARGEUR_CADRE = 0.04          # m, aile du cadre aluminium d'un module
 #: Portee minimale d'export, et marge au-dela de la table la plus lointaine.
 PORTEE_MINI, MARGE_PORTEE = 400.0, 60.0
 
+#: Au-dela de cette distance, la camera n'est pas dans la scene qu'on monte.
+#: Large a dessein : la vue la plus eloignee du depot est a 470 m
+#: (Joux-la-Ville) et un panorama de vallee peut porter a quelques kilometres.
+#: Ce n'est pas un critere de qualite, c'est un detecteur de BON PROJET.
+PORTEE_ABSURDE = 5000.0
+
+
+def verifier_scene_et_pose(scn, est, nord, limite=PORTEE_ABSURDE):
+    """Leve si la camera n'appartient pas a la scene qu'on s'apprete a monter.
+
+    ⚠️ `exporter` RETOMBE SUR LE DXF DE SARNOIS quand on ne lui passe pas de
+    scene — le module y etait cloue a l'origine, et le defaut a survecu a
+    l'ajout du parametre `scn`. Le 12/10/2026 cela a monte la scene de Sarnois
+    avec la camera de Bray-Saint-Aignan, a 207 km l'une de l'autre.
+
+    RIEN NE L'A SIGNALE, et le symptome n'avait pas l'air d'une erreur : la
+    chaine « tournait ». `portee_scene` a simplement rendu 207 346 m, et
+    `capteur_ombre` a pris ce rayon au pas de 2 m — soit une boucle de 21,5
+    MILLIARDS d'iterations. Une heure de calcul pour 0,25 % du travail, 6 Go
+    de RAM, et pas une ligne de sortie pour le dire ; il a fallu un py-spy sur
+    le processus vivant pour voir le rayon dans les variables locales.
+
+    Le cout d'un mauvais appariement est donc une machine bloquee sans message.
+    On le refuse ici, avec les deux distances en clair.
+    """
+    tables = getattr(scn, "tables", None) or []
+    if not tables:
+        return
+    q = np.asarray([t.q for t in tables], float).reshape(-1, 3)
+    d = np.hypot(q[:, 0] - float(est), q[:, 1] - float(nord))
+    if float(d.min()) <= float(limite):
+        return
+    raise ValueError(
+        f"la camera est a {d.min() / 1000:.1f} km de la table la plus proche "
+        f"({len(tables)} tables, centre {q[:, 0].mean():.0f} "
+        f"{q[:, 1].mean():.0f} ; camera {float(est):.0f} {float(nord):.0f}). "
+        "Ce n'est pas la meme scene : `exporter` retombe sur le DXF de Sarnois "
+        "quand on ne lui passe pas `scn`. Passer la scene du projet.")
+
 
 def portee_scene(scn, E0, N0, mini=PORTEE_MINI, marge=MARGE_PORTEE):
     """Jusqu'ou monter la cloture et les ouvrages, vu de (E0, N0).
@@ -1225,6 +1264,10 @@ def exporter(num, sortie, pose=None, scn=None, dossier=None):
         pose = json.loads(Path(pose).read_text(encoding="utf-8"))
     if scn is None:
         scn = lecture_dxf.lire(M.DXF)
+    # ⚠️ ET ON VERIFIE QUE CETTE SCENE EST BIEN CELLE DE LA POSE : le repli
+    # ci-dessus est MUET, et monter Sarnois avec la camera d'un autre projet
+    # bloque la machine une heure sans un mot. Voir `verifier_scene_et_pose`.
+    verifier_scene_et_pose(scn, pose["est"], pose["nord"])
 
     # LA PHOTO DOIT FAIRE LA TAILLE QUE LA POSE ANNONCE. Sans ce controle,
     # une pose calee sur une image reduite mais pointant l'originale se lit

@@ -97,6 +97,112 @@ def test_refus_si_geometries_absent(tmp_path):
         LC.lire(tmp_path, verbose=False)
 
 
+# ------------------------------------------- ce que le contrat dit EXISTANT
+
+#: Un coin de Lambert 93 quelconque : seul le repere est controle.
+E0, N0 = 600_000.0, 6_800_000.0
+
+
+def _carre(cx, cy, cote):
+    h = cote / 2.0
+    return [(cx - h, cy - h), (cx + h, cy - h), (cx + h, cy + h),
+            (cx - h, cy + h), (cx - h, cy - h)]
+
+
+def _contrat_avec_pistes(dossier, calque_existante="Piste lourde"):
+    """Un contrat minimal : une table, la piste existante de Rai, une a creer.
+
+    La piste existante est un ANNEAU de 5 m — un polygone a trou, comme a
+    Rai —, la piste a creer un ruban de 40 x 5 m a trente metres de la.
+    """
+    import fiona
+
+    (dossier / "projet.json").write_text(
+        '{"version_contrat": 2, "origine": "test"}', encoding="utf-8")
+    gpkg = dossier / "geometries.gpkg"
+
+    def ecrire(couche, type_geom, geom, calque=None):
+        with fiona.open(gpkg, "w", driver="GPKG", layer=couche,
+                        crs=LC.CRS_ATTENDU,
+                        schema={"geometry": type_geom,
+                                "properties": {"calque": "str",
+                                               "categorie": "str"}}) as dst:
+            dst.write({"geometry": geom,
+                       "properties": {"calque": calque, "categorie": couche}})
+
+    ecrire("tables_pv", "3D Polygon", {"type": "Polygon", "coordinates": [[
+        (E0, N0 + 2, 100.0), (E0 + 20, N0 + 2, 100.0),
+        (E0 + 20, N0, 97.0), (E0, N0, 97.0), (E0, N0 + 2, 100.0)]]},
+        calque="Modules")
+    ecrire("piste_lourde_existante", "Polygon", {"type": "Polygon",
+           "coordinates": [_carre(E0, N0, 60.0), _carre(E0, N0, 50.0)]},
+           calque=calque_existante)
+    ecrire("piste_lourde_a_creer", "Polygon", {"type": "Polygon",
+           "coordinates": [[(E0 + 60, N0 - 2.5), (E0 + 100, N0 - 2.5),
+                            (E0 + 100, N0 + 2.5), (E0 + 60, N0 + 2.5),
+                            (E0 + 60, N0 - 2.5)]]},
+           calque="Piste lourde à créer")
+    return dossier
+
+
+def test_une_piste_existante_le_reste_quel_que_soit_son_calque(tmp_path):
+    """⚠️ EXISTANT VEUT DIRE QUE LA PHOTO LE PORTE DEJA, et c'est le contrat
+    qui le dit — pas le calque.
+
+    Rai, contrat du 25/11/2026 : la couche `piste_lourde_existante` porte un
+    anneau de 2 986 m2, la piste de 5 m deja en place autour du site, avec
+    `calque = "Piste lourde"`. `lire` gardait le calque seul, le mot
+    « existant » se perdait, et `ouvrages_techniques` posait de la grave neuve
+    sur la vraie piste de la photo. Le calque doit rester lisible — c'est lui
+    que `montage.SOL_TEINTES` interroge —, mais le statut de la couche doit
+    survivre a la lecture.
+    """
+    import montage
+    import ouvrages_techniques as OT
+    from shapely.geometry import Polygon
+    from shapely.ops import unary_union
+
+    scn = LC.lire(_contrat_avec_pistes(tmp_path), verbose=False)
+
+    # la teinte de revetement se lit toujours dans le calque
+    for o in scn.lignes["piste"]:
+        lay = OT._sans_accents(o["couche"]).lower()
+        assert next(m for m, _, _ in montage.SOL_TEINTES if m in lay) == "lourde"
+
+    durs = OT._polygones_durs(scn, E0, N0, dmax=400.0)
+    assert durs, "la piste a creer doit, elle, etre rendue"
+    rendu = unary_union(durs)
+    existante = Polygon(_carre(E0, N0, 60.0)[:-1], [_carre(E0, N0, 50.0)[:-1]])
+    a_creer = Polygon([(E0 + 60, N0 - 2.5), (E0 + 100, N0 - 2.5),
+                       (E0 + 100, N0 + 2.5), (E0 + 60, N0 + 2.5)])
+    assert rendu.intersection(existante).area < 1.0, (
+        f"{rendu.intersection(existante).area:.0f} m2 de grave neuve posee sur "
+        f"une piste de {existante.area:.0f} m2 que la photo porte deja")
+    assert rendu.intersection(a_creer).area == pytest.approx(a_creer.area, rel=0.02)
+
+
+def test_une_piste_existante_a_renforcer_se_rend(tmp_path):
+    """Une piste existante que le projet RENFORCE est un ouvrage, elle se rend.
+
+    Saint-Aubin-sur-Loire : la couche `piste_lourde_existante` porte 439 m2
+    sous le calque « Piste lourde a renforcer (3m) », a 96 % dans l'enceinte
+    et raccordee aux pistes a creer. Le chantier y passe : le montage, qui
+    montre l'etat acheve, doit la montrer en grave comme le reste du reseau.
+    Le calque annonce les travaux, il l'emporte sur le statut de la couche.
+    """
+    import ouvrages_techniques as OT
+    from shapely.geometry import Polygon
+    from shapely.ops import unary_union
+
+    scn = LC.lire(_contrat_avec_pistes(
+        tmp_path, calque_existante="Piste lourde à renforcer (3m)"),
+        verbose=False)
+    rendu = unary_union(OT._polygones_durs(scn, E0, N0, dmax=400.0))
+    existante = Polygon(_carre(E0, N0, 60.0)[:-1], [_carre(E0, N0, 50.0)[:-1]])
+    assert rendu.intersection(existante).area == pytest.approx(
+        existante.area, rel=0.02)
+
+
 # ---------------------------------------------------------------- fond
 
 @besoin_donnees

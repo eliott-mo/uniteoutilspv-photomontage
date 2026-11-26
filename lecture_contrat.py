@@ -59,7 +59,8 @@ CRS_ATTENDU = "EPSG:2154"
 #: lui, les dessine toutes en grave — la nuance de revêtement se rattrape par
 #: le nom de calque, que `montage.SOL_TEINTES` va chercher (« lourde »,
 #: « legere », « voirie »…). C'est pourquoi `couche` porte le calque d'origine
-#: et non la catégorie.
+#: et non la catégorie — à une exception près : le statut EXISTANT, que la
+#: catégorie dit et que le calque peut taire, s'y ajoute. Voir `_nom_de_couche`.
 CORRESPONDANCE = {
     "cloture": "cloture",
     "portail": "portail",
@@ -356,8 +357,10 @@ def lire(dossier, verbose=True):
                         "fermee": g["type"] in ("Polygon", "MultiPolygon"),
                         # LE CALQUE D'ORIGINE, et non la categorie : c'est lui
                         # que `montage.SOL_TEINTES` interroge pour distinguer
-                        # une voie lourde d'une piste legere.
-                        "couche": f["properties"].get("calque") or couche,
+                        # une voie lourde d'une piste legere. Sauf le statut
+                        # EXISTANT, qui suit la couche : voir `_nom_de_couche`.
+                        "couche": _nom_de_couche(
+                            f["properties"].get("calque"), couche),
                     })
 
     if verbose:
@@ -374,6 +377,35 @@ def lire(dossier, verbose=True):
 
     return lecture_dxf.Scene(tables=tables, lignes=lignes, topo=None,
                              source=str(dossier))
+
+
+def _nom_de_couche(calque, couche):
+    """Le nom que l'aval lira : le calque, plus la couche si elle dit EXISTANT.
+
+    ⚠️ LE CALQUE NE DIT PAS LE STATUT, LA COUCHE LE DIT. Contrat de Rai du
+    25/11/2026 : la couche `piste_lourde_existante` — un anneau de 2 986 m2, la
+    piste de 5 m deja en place autour du site — porte `calque = "Piste
+    lourde"`. Le calque seul faisait perdre le mot « existant », que
+    `ouvrages_techniques._polygones_durs` cherche pour ne pas rendre ce que la
+    photo porte deja : la grave neuve se posait sur la vraie piste.
+
+    On garde donc le calque en tete — `montage.SOL_TEINTES` y cherche
+    « lourde », « legere »… — et on y accole la couche quand elle porte un
+    statut existant que le calque tait : « Piste lourde
+    (piste_lourde_existante) ».
+
+    ⚠️ SAUF QUAND LE CALQUE ANNONCE DES TRAVAUX. A Saint-Aubin-sur-Loire, la
+    meme couche porte « Piste lourde a renforcer (3m) » : 439 m2 a 96 % dans
+    l'enceinte, raccordes aux pistes a creer. Le chantier y passe, l'etat
+    acheve la montre en grave : elle se rend, comme avant cette regle.
+    """
+    if not calque:
+        return couche
+    cal = calque.lower()
+    if "existant" in couche.lower() and "existant" not in cal \
+            and "renforc" not in cal:
+        return f"{calque} ({couche})"
+    return calque
 
 
 def _anneaux(g):
